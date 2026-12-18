@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <title>Profanity Filter</title>
+</head>
+<body>
+    <div id="ProfanityFilterConfigPage" data-role="page" class="page type-interior pluginConfigurationPage" data-require="emby-input,emby-button,emby-select,emby-checkbox,emby-textarea">
+        <div data-role="content">
+            <div class="content-primary">
+                <form id="ProfanityFilterConfigForm">
+                    <div class="checkboxContainer checkboxContainer-withDescription">
+                        <label class="emby-checkbox-label">
+                            <input id="Enabled" name="Enabled" type="checkbox" is="emby-checkbox" />
+                            <span>Enable profanity filtering</span>
+                        </label>
+                    </div>
+                    <div class="inputContainer">
+                        <label class="inputLabel inputLabelUnfocused" for="ConfidenceThreshold">Confidence threshold</label>
+                        <input id="ConfidenceThreshold" name="ConfidenceThreshold" type="number" is="emby-input" min="0" max="1" step="0.05" />
+                        <div class="fieldDescription">Minimum confidence before audio is filtered (0.0 - 1.0).</div>
+                    </div>
+                    <div class="selectContainer">
+                        <label class="selectLabel" for="Action">Action on detection</label>
+                        <select is="emby-select" id="Action" name="Action" class="emby-select-withcolor emby-select">
+                            <option value="Mute">Mute (pause until the line ends)</option>
+                            <option value="Skip">Skip (seek past the line)</option>
+                            <option value="Both">Mute and skip</option>
+                        </select>
+                    </div>
+                    <div class="inputContainer">
+                        <label class="inputLabel inputLabelUnfocused" for="CustomWords">Words to filter</label>
+                        <textarea id="CustomWords" name="CustomWords" is="emby-input" rows="6"></textarea>
+                        <div class="fieldDescription">One word or pattern per line. Commas also work.</div>
+                    </div>
+                    <div class="inputContainer">
+                        <label class="inputLabel inputLabelUnfocused" for="AiServiceUrl">External AI service URL (optional)</label>
+                        <input id="AiServiceUrl" name="AiServiceUrl" type="text" is="emby-input" />
+                        <div class="fieldDescription">Leave blank to use the built-in matcher. Example: http://localhost:5000</div>
+                    </div>
+                    <div class="inputContainer">
+                        <label class="inputLabel inputLabelUnfocused" for="SkipPaddingMs">Skip padding (ms)</label>
+                        <input id="SkipPaddingMs" name="SkipPaddingMs" type="number" is="emby-input" min="0" step="50" />
+                        <div class="fieldDescription">Extra milliseconds added when skipping past a filtered line.</div>
+                    </div>
+                    <div>
+                        <button is="emby-button" type="submit" class="raised button-submit block emby-button">
+                            <span>Save</span>
+                        </button>
+                    </div>
+                </form>
+            </div>
+        </div>
+        <script type="text/javascript">
+            var ProfanityFilterConfig = {
+                pluginUniqueId: 'ceddc4db-41db-44b4-a706-91e0fbb7b703'
+            };
+
+            document.querySelector('#ProfanityFilterConfigPage')
+                .addEventListener('pageshow', function () {
+                    Dashboard.showLoadingMsg();
+                    ApiClient.getPluginConfiguration(ProfanityFilterConfig.pluginUniqueId).then(function (config) {
+                        document.querySelector('#Enabled').checked = config.Enabled;
+                        document.querySelector('#ConfidenceThreshold').value = config.ConfidenceThreshold;
+                        document.querySelector('#Action').value = config.Action;
+                        document.querySelector('#CustomWords').value = config.CustomWords || '';
+                        document.querySelector('#AiServiceUrl').value = config.AiServiceUrl || '';
+                        document.querySelector('#SkipPaddingMs').value = config.SkipPaddingMs;
+                        Dashboard.hideLoadingMsg();
+                    });
+                });
+
+            document.querySelector('#ProfanityFilterConfigForm')
+                .addEventListener('submit', function (e) {
+                    Dashboard.showLoadingMsg();
+                    ApiClient.getPluginConfiguration(ProfanityFilterConfig.pluginUniqueId).then(function (config) {
+                        config.Enabled = document.querySelector('#Enabled').checked;
+                        config.ConfidenceThreshold = parseFloat(document.querySelector('#ConfidenceThreshold').value);
+                        config.Action = document.querySelector('#Action').value;
+                        config.CustomWords = document.querySelector('#CustomWords').value;
+                        config.AiServiceUrl = document.querySelector('#AiServiceUrl').value;
+                        config.SkipPaddingMs = parseInt(document.querySelector('#SkipPaddingMs').value, 10) || 0;
+                        ApiClient.updatePluginConfiguration(ProfanityFilterConfig.pluginUniqueId, config).then(function (result) {
+                            Dashboard.processPluginConfigurationUpdateResult(result);
+                        });
+                    });
+
+                    e.preventDefault();
+                    return false;
+                });
+        </script>
+    </div>
+</body>
+</html>

@@ -1,1 +1,28 @@
-[{"guid": "com.scroftster.profanity-filter", "name": "Profanity Filter", "description": "Filters profanity during media playback using Whisper for speech-to-text and Phi-2 LLM for detection. Supports both mute (pause) and skip (delayed resume) actions.", "owner": "scroftster", "category": "Audio", "imageUrl": "https://raw.githubusercontent.com/scroftster/jellyfin-profanity-filter/main/src/ui/icon.png", "versions": [{"version": "1.0.0", "targetAbi": "10.11.0.0", "sourceUrl": "https://github.com/scroftster/jellyfin-profanity-filter/releases/download/1.0.0/Jellyfin.Plugin.ProfanityFilter.zip", "checksum": "PLACEHOLDER_CHECKSUM", "timestamp": "2026-11-03T20:04:00Z"}]}]}
+[
+    {
+        "guid": "ceddc4db-41db-44b4-a706-91e0fbb7b703",
+        "name": "Profanity Filter",
+        "description": "Filters profanity during playback using a local AI speech-to-text and detection service.",
+        "overview": "Mutes or skips profane audio during playback using a local AI service.",
+        "owner": "scroftster",
+        "category": "Audio",
+        "versions": [
+            {
+                "version": "1.1.0.0",
+                "changelog": ".NET plugin build for Jellyfin 12.x.",
+                "targetAbi": "12.0.0.0",
+                "sourceUrl": "https://raw.githubusercontent.com/scroftster/jellyfin-profanity-filter/main/dist/Jellyfin.Plugin.ProfanityFilter-12.0.0.0.zip",
+                "checksum": "e6908cfd3484a34738953fbf09c9c3bd",
+                "timestamp": "2026-12-18T00:00:00Z"
+            },
+            {
+                "version": "1.0.0.0",
+                "changelog": ".NET plugin build for Jellyfin 10.11.x.",
+                "targetAbi": "10.11.0.0",
+                "sourceUrl": "https://raw.githubusercontent.com/scroftster/jellyfin-profanity-filter/main/dist/Jellyfin.Plugin.ProfanityFilter-10.11.0.0.zip",
+                "checksum": "25ccd789d0bf8c81a49342696a233bed",
+                "timestamp": "2026-12-18T00:00:00Z"
+            }
+        ]
+    }
+]

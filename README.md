@@ -1,373 +1,117 @@
 # Jellyfin Profanity Filter Plugin
 
-A powerful Jellyfin plugin that filters profanity during media playback using real-time speech-to-text and local AI models. This plugin transcribes audio from live streams, detects profanity using a local LLM, and automatically mutes or skips filtered content.
+A Jellyfin server plugin that mutes or skips profanity during playback.
 
-![Jellyfin](https://img.shields.io/badge/Jellyfin-512457?logo=jellyfin&style=for-the-badge)
-![License](https://img.shields.io/badge/License-MIT-blue?style=for-the-badge)
-![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20Linux%20%7C%20macOS-green?style=for-the-badge)
+> **Important:** Earlier versions of this repository were TypeScript/Node.js and could not be installed by Jellyfin. Jellyfin only loads .NET assemblies. The installable plugin now lives in `Jellyfin.Plugin.ProfanityFilter/`, and the zips referenced by `manifest.json` are in `dist/`.
 
-## Features
+## How it works
 
-- **Real-time Audio Transcription**: Uses Whisper.cpp for efficient, CPU-optimized speech-to-text
-- **Local AI Profanity Detection**: Runs Phi-2 or TinyLlama locally for privacy and customization
-- **Pattern-based Word Matching**: Supports variations like F#ck, G#d, D##n with customizable patterns
-- **Dual Action Modes**: Mute (pause playback) and Skip (delayed resume) options
-- **Jellyfin API Integration**: Works seamlessly with Jellyfin's existing transcoding infrastructure
-- **User-friendly Web UI**: Easy-to-use interface for managing filtered words and settings
+The plugin watches active Jellyfin playback sessions. For the item currently playing, it locates a local SRT or WebVTT subtitle file, parses its timed cues, and checks each cue that is on screen.
 
-## Table of Contents
+When a cue contains a filtered word:
 
-- [Features](#features)
-- [Requirements](#requirements)
-- [Installation](#installation)
-- [Configuration](#configuration)
-- [Usage](#usage)
-- [API Reference](#api-reference)
-- [Troubleshooting](#troubleshooting)
-- [Development](#development)
-- [License](#license)
+- **Mute** pauses playback until the cue ends, then resumes.
+- **Skip** seeks past the cue.
+- **Both** pauses for the cue, seeks past it, then resumes.
 
-## Requirements
+Detection uses a built-in word matcher by default. It understands obfuscations such as `f#ck`, `f*ck`, `sh*t`, and `a$$hole`. You can add your own words or patterns in the plugin settings.
 
-### System Requirements
+If you already run a separate classifier, set **External AI service URL** in the plugin settings. The plugin will POST to `{url}/api/filter` with:
 
-- **Operating System**: Windows 10/11, Linux (Ubuntu 20.04+), or macOS
-- **RAM**: Minimum 8GB (16GB recommended for optimal performance)
-- **Disk Space**: 
-  - Plugin code: ~50MB
-  - Phi-2 model: ~2GB (compressed GGUF format)
-  - TinyLlama alternative: ~1.3GB (optional)
-- **CPU**: Modern multi-core processor (Intel/AMD with AVX2 support recommended)
+```json
+{
+  "text": "the subtitle cue",
+  "confidenceThreshold": 0.5
+}
+```
 
-### Dependencies
+and expects:
 
-- Node.js 18+ and npm 9+
-- Jellyfin media server (10.8+)
-- Whisper.cpp binaries (included via npm)
-- GGUF model files (downloaded separately)
+```json
+{
+  "isProfane": true,
+  "confidence": 0.95,
+  "detectedWords": ["f#ck"]
+}
+```
+
+If the service is unavailable, the plugin falls back to the built-in matcher.
+
+### Current limitation
+
+Filtering is subtitle-based. The plugin does not capture or transcode raw audio itself; it needs an SRT/VTT subtitle track for the media being played. Audio-stream Whisper transcription is not bundled in this .NET plugin.
 
 ## Installation
 
-### Step 1: Clone the Repository
+### From the Jellyfin plugin catalog
 
-```bash
-git clone https://github.com/yourusername/jellyfin-profanity-filter.git
-cd jellyfin-profanity-filter
-```
+1. In Jellyfin, go to **Dashboard → Plugins → Repositories** and add:
 
-### Step 2: Install Dependencies
-
-```bash
-npm install
-```
-
-This will install all required npm packages including:
-- `@jellyfin/sdk` - Jellyfin API client
-- `typescript` - Type checking and compilation
-- `react` & `react-dom` - UI components
-- Test dependencies for development
-
-### Step 3: Download AI Models
-
-You need to download the GGUF model files. Choose one of the following:
-
-#### Option A: Phi-2 (Recommended)
-
-```bash
-# Download Phi-2 GGUF model (~2GB)
-mkdir -p models
-cd models
-
-# Using wget (Linux/macOS)
-wget https://huggingface.co/microsoft/Phi-2/resolve/main/ggml-phi-2-f16.gguf
-
-# Or using curl
-curl -L -o ggml-phi-2-f16.gguf https://huggingface.co/microsoft/Phi-2/resolve/main/ggml-phi-2-f16.gguf
-
-# Verify download
-ls -lh ggml-phi-2-f16.gguf
-```
-
-#### Option B: TinyLlama (Lighter Alternative)
-
-```bash
-# Download TinyLlama GGUF model (~1.3GB)
-cd models
-
-wget https://huggingface.co/TinyLlama/TinyLlama-1.1B-Chat-v1.0/resolve/main/ggml-model-q4_k_m.gguf
-```
-
-### Step 4: Build the Plugin
-
-```bash
-npm run build
-```
-
-This will:
-1. Compile TypeScript code
-2. Bundle React components
-3. Copy all files to the plugins directory
-
-The built plugin will be in `plugins/jellyfin-profanity-filter/`
-
-### Step 5: Install in Jellyfin
-
-1. **Stop Jellyfin** (if running)
-2. **Copy the plugin folder** to your Jellyfin plugins directory:
-   ```bash
-   # Windows
-   copy /D plugins\jellyfin-profanity-filter "C:\Program Files\Jellyfin\server\plugins\"
-   
-   # Linux
-   cp -r plugins/jellyfin-profanity-filter /var/lib/jellyfin-server/plugins/
-   
-   # macOS
-   cp -r plugins/jellyfin-profanity-filter /Applications/Jellyfin.app/Contents/Resources/app/server/plugins/
+   ```text
+   https://raw.githubusercontent.com/scroftster/jellyfin-profanity-filter/main/manifest.json
    ```
 
-3. **Start Jellyfin** and navigate to: `Dashboard → Manage → Plugins`
-4. **Enable the plugin** and click "Install"
-5. **Restart Jellyfin** if prompted
+2. Open the **Catalog** tab, find **Profanity Filter**, and click **Install**.
+3. Restart Jellyfin when prompted, then enable the plugin under **Dashboard → Plugins**.
+
+The manifest provides two builds:
+
+| Build | Target ABI | Server |
+| --- | --- | --- |
+| `Jellyfin.Plugin.ProfanityFilter-12.0.0.0.zip` | `12.0.0.0` | Jellyfin 12.x |
+| `Jellyfin.Plugin.ProfanityFilter-10.11.0.0.zip` | `10.11.0.0` | Jellyfin 10.11.x |
+
+Jellyfin selects the compatible build automatically.
+
+### Build from source
+
+Requires the .NET 10 SDK.
+
+```bash
+./build-plugin.sh
+```
+
+This rebuilds the DLLs, refreshes the two zips in `dist/`, and prints their MD5 checksums. If the DLLs change, update the `checksum` values in `manifest.json` before pushing.
 
 ## Configuration
 
-### Plugin Settings
-
-After enabling the plugin, access the configuration via:
-- **URL**: `http://<jellyfin-server>/plugins/jellyfin-profanity-filter/`
-- Or through Jellyfin Dashboard → Manage → Plugins → Profanity Filter
-
-#### Global Settings
+Open **Dashboard → Plugins → Profanity Filter**.
 
 | Setting | Description | Default |
-|---------|-------------|---------|
-| Enable Filter | Toggle the profanity filter on/off | `true` |
-| Confidence Threshold | Minimum confidence for detection (0.1 - 1.0) | `0.5` |
-| Action on Profanity | Choose between mute, skip, or both | `both` |
+| --- | --- | --- |
+| Enable profanity filtering | Turns the filter on or off | `true` |
+| Confidence threshold | Minimum confidence before acting | `0.5` |
+| Action on detection | Mute, Skip, or Both | `Both` |
+| Words to filter | One word or pattern per line; commas also work | common profanity list |
+| External AI service URL | Optional classifier base URL; blank uses the built-in matcher | blank |
+| Skip padding (ms) | Extra milliseconds added after a skipped cue | `250` |
 
-#### Word Manager
+## Project layout
 
-Add custom words to filter:
-- Enter a word with variations (e.g., `F#ck`, `G#d`, `D##n`)
-- Select category: Custom, Slang, Explicit, or Offensive
-- Toggle enabled/disabled status for each word
-- Delete unwanted entries
-
-### Model Configuration
-
-Edit `src/utils/config.ts` to customize model settings:
-
-```typescript
-export const config: PluginConfig = {
-  // Model path (must match downloaded file)
-  modelPath: 'models/ggml-phi-2-f16.gguf',
-  
-  // Model type
-  modelType: 'phi-2', // or 'tinyllama'
-  
-  // Inference settings
-  contextSize: 4096,      // Context window size
-  nBatch: 512,            // Batch size for inference
-  nThreads: 4,            // CPU threads to use
-  
-  // Performance settings
-  maxInferenceTime: 100,  // Max ms per inference (lower = faster)
-  fallbackThreshold: 2.0, // Seconds before switching to binary classifier
-};
-```
-
-## Usage
-
-### Basic Workflow
-
-1. **Start Playing Media**: Begin playback of any media in Jellyfin
-2. **Audio Capture Begins**: The plugin automatically captures audio from the live stream
-3. **Real-time Transcription**: Whisper.cpp transcribes audio chunks (1-second intervals)
-4. **Profanity Detection**: Phi-2 analyzes each transcription for profanity
-5. **Automatic Action**: When profanity is detected:
-   - **Mute**: Pauses playback immediately
-   - **Skip**: Delays resume by the duration of the profane word
-6. **Resume Playback**: Automatically resumes after the filtered content
-
-### Advanced Usage
-
-#### Custom Word Lists
-
-Create a custom word list file `models/custom-words.txt`:
-
-```
-F#ck
-G#d
-D##n
-S#t
-W@ts
-hell
-damn
-crap
-shit
-bitch
-asshole
-fuck
-bastard
-```
-
-The plugin will automatically load this file on startup.
-
-#### Multiple Model Support
-
-To use both models for comparison:
-
-1. Download both Phi-2 and TinyLlama models
-2. Update `config.ts` to specify preferred model
-3. The system will automatically fall back to the secondary model if the primary fails
-
-## API Reference
-
-### REST Endpoints
-
-| Endpoint | Method | Description |
-|----------|--------|-------------|
-| `/api/transcode-hook` | POST | Handle transcoding events |
-| `/api/filter-status` | GET | Get current filter status |
-| `/api/playback-control/pause` | POST | Manually pause playback |
-| `/api/playback-control/resume` | POST | Manually resume playback |
-
-### Endpoint Details
-
-#### Filter Status (`GET /api/filter-status`)
-
-Returns current filter state:
-
-```json
-{
-  "enabled": true,
-  "confidenceThreshold": 0.5,
-  "actionOnProfanity": "both",
-  "modelType": "phi-2",
-  "wordsCount": 15,
-  "isProcessing": false,
-  "lastDetectionTime": null
-}
-```
-
-#### Playback Control (`POST /api/playback-control/pause`)
-
-Manually pause playback:
-
-```json
-{
-  "success": true,
-  "message": "Playback paused successfully"
-}
+```text
+Jellyfin.Plugin.ProfanityFilter/
+├── Configuration/
+│   ├── PluginConfiguration.cs
+│   └── configPage.html
+├── Filtering/
+│   ├── ProfanityDetector.cs
+│   ├── FilterWorker.cs
+│   ├── SubtitleCue.cs
+│   └── SubtitleParser.cs
+├── Plugin.cs
+├── PluginServiceRegistrator.cs
+└── Jellyfin.Plugin.ProfanityFilter.csproj
+dist/                      # distributable zips referenced by manifest.json
+build-plugin.sh            # rebuild script
+manifest.json              # Jellyfin repository manifest
 ```
 
 ## Troubleshooting
 
-### Model Loading Issues
-
-**Error**: `Failed to load model: ENOENT`
-
-**Solution**: Verify the model file exists and is accessible:
-```bash
-# Check file exists
-ls -lh models/ggml-phi-2-f16.gguf
-
-# Check permissions
-chmod 644 models/ggml-phi-2-f16.gguf
-```
-
-### Performance Issues
-
-**Symptom**: High CPU usage or slow detection
-
-**Solutions**:
-1. Reduce `nThreads` in config (try 2 instead of 4)
-2. Reduce `contextSize` to 2048
-3. Increase `maxInferenceTime` to 200ms
-4. Use TinyLlama instead of Phi-2
-
-### No Audio Being Captured
-
-**Symptom**: Filter detects nothing even with audio playing
-
-**Solutions**:
-1. Verify media is being transcoded (not direct play)
-2. Check Jellyfin logs for transcoder errors
-3. Ensure plugin has permission to access audio streams
-
-### Memory Issues
-
-**Symptom**: System crashes or OOM errors
-
-**Solutions**:
-1. Close other applications to free RAM
-2. Use TinyLlama instead of Phi-2 (smaller model)
-3. Reduce batch size in config
-
-## Development
-
-### Project Structure
-
-```
-jellyfin-profanity-filter/
-├── src/
-│   ├── core/              # Core filtering logic
-│   │   ├── filterEngine.ts    # Main filter engine
-│   │   ├── wordMatcher.ts     # Pattern matching
-│   │   └── actionHandler.ts   # Mute/skip actions
-│   ├── stt/               # Speech-to-text
-│   │   ├── audioProcessor.ts  # Audio stream handling
-│   │   └── whisperService.ts  # Whisper.cpp integration
-│   ├── llm/               # LLM integration
-│   │   ├── phi2Service.ts     # Phi-2 GGUF loading
-│   │   └── profanityClassifier.ts  # Text classification
-│   ├── optimization/      # Performance optimization
-│   │   └── modelOptimization.ts
-│   ├── api/endpoints/     # REST API endpoints
-│   ├── ui/                # React UI components
-│   └── utils/             # Utilities and config
-├── tests/                 # Unit tests
-├── models/                # AI model files
-├── plugins/               # Built plugin output
-└── package.json           # Dependencies
-```
-
-### Running Tests
-
-```bash
-npm test
-```
-
-### Building for Production
-
-```bash
-npm run build
-```
-
-This creates the distributable in `plugins/jellyfin-profanity-filter/`
+- **Plugin is not listed**: confirm the repository URL is added under Dashboard → Plugins → Repositories.
+- **Install fails with a checksum error**: the ZIP in `dist/` does not match `manifest.json`. Rebuild with `./build-plugin.sh` and update the checksums.
+- **Nothing is filtered**: verify the media has a local `.srt` or `.vtt` subtitle file and that the plugin is enabled. Check Jellyfin logs for `Profanity detected` or `Profanity filter scan failed` messages.
 
 ## License
 
-MIT License - See LICENSE file for details
-
-## Contributing
-
-1. Fork the repository
-2. Create a feature branch (`git checkout -b feature/amazing-feature`)
-3. Commit your changes (`git commit -m 'Add amazing feature'`)
-4. Push to the branch (`git push origin feature/amazing-feature`)
-5. Open a Pull Request
-
-## Support
-
-- **GitHub Issues**: [Open an issue](https://github.com/yourusername/jellyfin-profanity-filter/issues)
-- **Documentation**: See README.md for detailed usage instructions
-- **Model Sources**: 
-  - Phi-2: https://huggingface.co/microsoft/Phi-2
-  - TinyLlama: https://huggingface.co/TinyLlama
-
-## Acknowledgments
-
-- [Whisper.cpp](https://github.com/ggerganov/whisper.cpp) for efficient speech-to-text
-- [Microsoft Phi-2](https://huggingface.co/microsoft/Phi-2) for the LLM model
-- [Jellyfin](https://jellyfin.org/) for the media server platform
+MIT License. See `LICENSE` for details.
