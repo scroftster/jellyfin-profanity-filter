@@ -52,6 +52,15 @@ public sealed class Plugin : BasePlugin<PluginConfiguration>, IHasWebPages
                     CultureInfo.InvariantCulture,
                     "{0}.Configuration.configPage.html",
                     GetType().Namespace)
+            },
+            new PluginPageInfo
+            {
+                Name = "ProfanityFilterUserSettings",
+                DisplayName = "Profanity Filter - My Settings",
+                EmbeddedResourcePath = string.Format(
+                    CultureInfo.InvariantCulture,
+                    "{0}.Configuration.userSettingsPage.html",
+                    GetType().Namespace)
             }
         ];
     }

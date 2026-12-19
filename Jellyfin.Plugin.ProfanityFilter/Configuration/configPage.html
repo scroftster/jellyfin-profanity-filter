@@ -2,53 +2,81 @@
 <html lang="en">
 <head>
     <meta charset="utf-8">
-    <title>Profanity Filter</title>
+    <title>Profanity Filter - Server Settings</title>
 </head>
 <body>
-    <div id="ProfanityFilterConfigPage" data-role="page" class="page type-interior pluginConfigurationPage" data-require="emby-input,emby-button,emby-select,emby-checkbox,emby-textarea">
+    <div id="ProfanityFilterConfigPage" data-role="page" class="page type-interior pluginConfigurationPage" data-require="emby-input,emby-button,emby-select,emby-checkbox">
         <div data-role="content">
             <div class="content-primary">
                 <form id="ProfanityFilterConfigForm">
                     <div class="checkboxContainer checkboxContainer-withDescription">
                         <label class="emby-checkbox-label">
                             <input id="Enabled" name="Enabled" type="checkbox" is="emby-checkbox" />
-                            <span>Enable profanity filtering</span>
+                            <span>Enable profanity filtering server-wide</span>
                         </label>
                     </div>
+
                     <div class="inputContainer">
                         <label class="inputLabel inputLabelUnfocused" for="ConfidenceThreshold">Confidence threshold</label>
                         <input id="ConfidenceThreshold" name="ConfidenceThreshold" type="number" is="emby-input" min="0" max="1" step="0.05" />
-                        <div class="fieldDescription">Minimum confidence before audio is filtered (0.0 - 1.0).</div>
+                        <div class="fieldDescription">Minimum confidence before the server acts on a detection (0.0 - 1.0).</div>
                     </div>
-                    <div class="selectContainer">
-                        <label class="selectLabel" for="Action">Action on detection</label>
-                        <select is="emby-select" id="Action" name="Action" class="emby-select-withcolor emby-select">
-                            <option value="Mute">Mute (pause until the line ends)</option>
-                            <option value="Skip">Skip (seek past the line)</option>
-                            <option value="Both">Mute and skip</option>
-                        </select>
-                    </div>
-                    <div class="inputContainer">
-                        <label class="inputLabel inputLabelUnfocused" for="CustomWords">Words to filter</label>
-                        <textarea id="CustomWords" name="CustomWords" is="emby-input" rows="6"></textarea>
-                        <div class="fieldDescription">One word or pattern per line. Commas also work.</div>
-                    </div>
-                    <div class="inputContainer">
-                        <label class="inputLabel inputLabelUnfocused" for="AiServiceUrl">External AI service URL (optional)</label>
-                        <input id="AiServiceUrl" name="AiServiceUrl" type="text" is="emby-input" />
-                        <div class="fieldDescription">Leave blank to use the built-in matcher. Example: http://localhost:5000</div>
-                    </div>
+
                     <div class="inputContainer">
                         <label class="inputLabel inputLabelUnfocused" for="SkipPaddingMs">Skip padding (ms)</label>
                         <input id="SkipPaddingMs" name="SkipPaddingMs" type="number" is="emby-input" min="0" step="50" />
-                        <div class="fieldDescription">Extra milliseconds added when skipping past a filtered line.</div>
+                        <div class="fieldDescription">Extra milliseconds added when seeking past a filtered line.</div>
                     </div>
+
+                    <h3>AI companion connection</h3>
+                    <div class="checkboxContainer checkboxContainer-withDescription">
+                        <label class="emby-checkbox-label">
+                            <input id="AiEnabled" name="AiEnabled" type="checkbox" is="emby-checkbox" />
+                            <span>Use the AI companion service</span>
+                        </label>
+                        <div class="fieldDescription">When off, the built-in word matcher is used.</div>
+                    </div>
+
+                    <div class="inputContainer">
+                        <label class="inputLabel inputLabelUnfocused" for="AiServiceUrl">Base URL</label>
+                        <input id="AiServiceUrl" name="AiServiceUrl" type="text" is="emby-input" placeholder="http://localhost:5000" />
+                    </div>
+
+                    <div class="inputContainer">
+                        <label class="inputLabel inputLabelUnfocused" for="AiApiKey">API key</label>
+                        <input id="AiApiKey" name="AiApiKey" type="password" is="emby-input" />
+                        <div class="fieldDescription">Sent as X-Api-Key. Stored in the plugin configuration file.</div>
+                    </div>
+
+                    <div class="inputContainer">
+                        <label class="inputLabel inputLabelUnfocused" for="AiModel">Model</label>
+                        <input id="AiModel" name="AiModel" type="text" is="emby-input" placeholder="tinyllama" />
+                        <div class="fieldDescription">Optional model name passed to the companion service.</div>
+                    </div>
+
+                    <div class="inputContainer">
+                        <label class="inputLabel inputLabelUnfocused" for="AiTimeoutSeconds">Timeout (seconds)</label>
+                        <input id="AiTimeoutSeconds" name="AiTimeoutSeconds" type="number" is="emby-input" min="1" max="30" step="1" />
+                    </div>
+
+                    <div class="checkboxContainer checkboxContainer-withDescription">
+                        <label class="emby-checkbox-label">
+                            <input id="FallbackToLocal" name="FallbackToLocal" type="checkbox" is="emby-checkbox" />
+                            <span>Fall back to local word matching if AI is unavailable</span>
+                        </label>
+                    </div>
+
                     <div>
                         <button is="emby-button" type="submit" class="raised button-submit block emby-button">
                             <span>Save</span>
                         </button>
                     </div>
                 </form>
+
+                <p>
+                    Users choose their own filter state, words, and subtitle handling at
+                    <a href="/web/ProfanityFilterSettings" target="_blank" rel="noopener">/web/ProfanityFilterSettings</a>.
+                </p>
             </div>
         </div>
         <script type="text/javascript">
@@ -62,10 +90,13 @@
                     ApiClient.getPluginConfiguration(ProfanityFilterConfig.pluginUniqueId).then(function (config) {
                         document.querySelector('#Enabled').checked = config.Enabled;
                         document.querySelector('#ConfidenceThreshold').value = config.ConfidenceThreshold;
-                        document.querySelector('#Action').value = config.Action;
-                        document.querySelector('#CustomWords').value = config.CustomWords || '';
-                        document.querySelector('#AiServiceUrl').value = config.AiServiceUrl || '';
                         document.querySelector('#SkipPaddingMs').value = config.SkipPaddingMs;
+                        document.querySelector('#AiEnabled').checked = config.AiEnabled;
+                        document.querySelector('#AiServiceUrl').value = config.AiServiceUrl || '';
+                        document.querySelector('#AiApiKey').value = config.AiApiKey || '';
+                        document.querySelector('#AiModel').value = config.AiModel || '';
+                        document.querySelector('#AiTimeoutSeconds').value = config.AiTimeoutSeconds || 3;
+                        document.querySelector('#FallbackToLocal').checked = config.FallbackToLocal;
                         Dashboard.hideLoadingMsg();
                     });
                 });
@@ -76,10 +107,13 @@
                     ApiClient.getPluginConfiguration(ProfanityFilterConfig.pluginUniqueId).then(function (config) {
                         config.Enabled = document.querySelector('#Enabled').checked;
                         config.ConfidenceThreshold = parseFloat(document.querySelector('#ConfidenceThreshold').value);
-                        config.Action = document.querySelector('#Action').value;
-                        config.CustomWords = document.querySelector('#CustomWords').value;
-                        config.AiServiceUrl = document.querySelector('#AiServiceUrl').value;
                         config.SkipPaddingMs = parseInt(document.querySelector('#SkipPaddingMs').value, 10) || 0;
+                        config.AiEnabled = document.querySelector('#AiEnabled').checked;
+                        config.AiServiceUrl = document.querySelector('#AiServiceUrl').value;
+                        config.AiApiKey = document.querySelector('#AiApiKey').value;
+                        config.AiModel = document.querySelector('#AiModel').value;
+                        config.AiTimeoutSeconds = parseInt(document.querySelector('#AiTimeoutSeconds').value, 10) || 3;
+                        config.FallbackToLocal = document.querySelector('#FallbackToLocal').checked;
                         ApiClient.updatePluginConfiguration(ProfanityFilterConfig.pluginUniqueId, config).then(function (result) {
                             Dashboard.processPluginConfigurationUpdateResult(result);
                         });

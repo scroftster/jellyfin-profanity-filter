@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Profanity Filter - My Settings</title>
+    <style>
+        body { font-family: sans-serif; margin: 2rem auto; max-width: 720px; color: #222; background: #f5f5f5; }
+        .card { background: #fff; border-radius: 8px; padding: 1.5rem; box-shadow: 0 1px 4px rgba(0,0,0,.15); }
+        h1 { margin-top: 0; font-size: 1.4rem; }
+        label { display: block; font-weight: 600; margin-top: 1rem; }
+        select, textarea { width: 100%; box-sizing: border-box; padding: .6rem; font: inherit; }
+        textarea { min-height: 220px; font-family: monospace; }
+        .hint { font-size: .85rem; color: #666; margin-top: .25rem; }
+        button { margin-top: 1.25rem; padding: .6rem 1.1rem; font: inherit; cursor: pointer; }
+        #status { margin-top: 1rem; min-height: 1.25rem; color: #166534; }
+        .error { color: #b91c1c !important; }
+    </style>
+</head>
+<body>
+    <div class="card">
+        <h1>Profanity Filter - My Settings</h1>
+
+        <label for="filterState">Profanity filter state</label>
+        <select id="filterState">
+            <option value="0">Off</option>
+            <option value="1">Mute (pause until the line ends)</option>
+            <option value="2">Bleep (mute audio until the line ends)</option>
+            <option value="3">Skip (seek past the line)</option>
+        </select>
+
+        <label for="subtitleFilterState">Subtitle filtering state</label>
+        <select id="subtitleFilterState">
+            <option value="0">Off</option>
+            <option value="1">Obfuscate (replace words with asterisks)</option>
+            <option value="2">Remove (delete words from subtitles)</option>
+        </select>
+
+        <label for="customWords">Words to filter</label>
+        <textarea id="customWords"></textarea>
+        <div class="hint">One word or phrase per line. Commas also work. Remove any default word you do not want filtered.</div>
+
+        <div>
+            <button id="save">Save</button>
+            <button id="reset">Reset to defaults</button>
+        </div>
+        <div id="status"></div>
+    </div>
+
+    <script>
+        function token() {
+            if (typeof ApiClient !== 'undefined' && ApiClient.accessToken) {
+                return ApiClient.accessToken();
+            }
+            try {
+                var creds = JSON.parse(localStorage.getItem('jellyfin_credentials') || '{}');
+                if (creds.AccessToken) {
+                    return creds.AccessToken;
+                }
+                var servers = creds.Servers || [];
+                for (var i = 0; i < servers.length; i++) {
+                    if (servers[i].AccessToken) {
+                        return servers[i].AccessToken;
+                    }
+                }
+            } catch (e) {
+            }
+            return '';
+        }
+
+        async function callApi(path, options) {
+            options = options || {};
+            options.headers = options.headers || {};
+            options.headers['X-Emby-Token'] = token();
+            if (options.body) {
+                options.headers['Content-Type'] = 'application/json';
+            }
+            var response = await fetch(path, options);
+            if (!response.ok) {
+                throw new Error('Request failed: ' + response.status);
+            }
+            return response.json();
+        }
+
+        function setStatus(message, isError) {
+            var el = document.getElementById('status');
+            el.textContent = message;
+            el.className = isError ? 'error' : '';
+        }
+
+        function render(config) {
+            document.getElementById('filterState').value = String(config.filterState);
+            document.getElementById('subtitleFilterState').value = String(config.subtitleFilterState);
+            document.getElementById('customWords').value = config.customWords || '';
+        }
+
+        async function load() {
+            try {
+                render(await callApi('/Plugins/ProfanityFilter/UserSettings'));
+            } catch (e) {
+                setStatus('Could not load settings. Open this page from inside Jellyfin while logged in.', true);
+            }
+        }
+
+        document.getElementById('save').addEventListener('click', async function () {
+            var payload = {
+                filterState: parseInt(document.getElementById('filterState').value, 10),
+                subtitleFilterState: parseInt(document.getElementById('subtitleFilterState').value, 10),
+                customWords: document.getElementById('customWords').value
+            };
+            try {
+                render(await callApi('/Plugins/ProfanityFilter/UserSettings', {
+                    method: 'POST',
+                    body: JSON.stringify(payload)
+                }));
+                setStatus('Saved. Changes apply to your next playback session.');
+            } catch (e) {
+                setStatus('Could not save settings.', true);
+            }
+        });
+
+        document.getElementById('reset').addEventListener('click', async function () {
+            if (!confirm('Reset your words and filter states to the defaults?')) {
+                return;
+            }
+            try {
+                render(await callApi('/Plugins/ProfanityFilter/UserSettings/reset', { method: 'POST' }));
+                setStatus('Defaults restored. Click Save to keep them.');
+            } catch (e) {
+                setStatus('Could not reset settings.', true);
+            }
+        });
+
+        load();
+    </script>
+</body>
+</html>

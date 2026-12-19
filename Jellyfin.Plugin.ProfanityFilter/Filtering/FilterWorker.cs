@@ -16,7 +16,7 @@ using Microsoft.Extensions.Logging;
 namespace Jellyfin.Plugin.ProfanityFilter.Filtering;
 
 /// <summary>
-/// Watches active playback sessions and filters profane subtitle cues.
+/// Watches active playback sessions and applies each user's filter settings.
 /// </summary>
 public sealed class FilterWorker : BackgroundService
 {
@@ -26,6 +26,7 @@ public sealed class FilterWorker : BackgroundService
     private readonly ILibraryManager _libraryManager;
     private readonly IMediaSourceManager _mediaSourceManager;
     private readonly IHttpClientFactory _httpClientFactory;
+    private readonly UserSettingsStore _userSettingsStore;
     private readonly ILogger<FilterWorker> _logger;
     private readonly ProfanityDetector _detector = new();
     private readonly Dictionary<string, ActiveFilter> _active = new(StringComparer.Ordinal);
@@ -39,12 +40,14 @@ public sealed class FilterWorker : BackgroundService
         ILibraryManager libraryManager,
         IMediaSourceManager mediaSourceManager,
         IHttpClientFactory httpClientFactory,
+        UserSettingsStore userSettingsStore,
         ILogger<FilterWorker> logger)
     {
         _sessionManager = sessionManager;
         _libraryManager = libraryManager;
         _mediaSourceManager = mediaSourceManager;
         _httpClientFactory = httpClientFactory;
+        _userSettingsStore = userSettingsStore;
         _logger = logger;
     }
 
@@ -80,10 +83,9 @@ public sealed class FilterWorker : BackgroundService
         var configuration = Plugin.Instance?.Configuration;
         if (configuration is null || !configuration.Enabled)
         {
-            foreach (var state in _active.Values)
+            foreach (var active in _active.Values)
             {
-                await ResumeIfNeededAsync(state.ItemKey, state, configuration, cancellationToken)
-                    .ConfigureAwait(false);
+                await CleanupAsync(active, cancellationToken).ConfigureAwait(false);
             }
 
             _active.Clear();
@@ -91,7 +93,7 @@ public sealed class FilterWorker : BackgroundService
         }
 
         using var httpClient = _httpClientFactory.CreateClient("Jellyfin.Plugin.ProfanityFilter");
-        httpClient.Timeout = TimeSpan.FromSeconds(4);
+        httpClient.Timeout = TimeSpan.FromSeconds(Math.Max(1, configuration.AiTimeoutSeconds));
         var seen = new HashSet<string>(StringComparer.Ordinal);
 
         foreach (var session in _sessionManager.Sessions)
@@ -114,12 +116,12 @@ public sealed class FilterWorker : BackgroundService
 
             var itemKey = session.Id + ":" + itemId;
             var positionTicks = session.PlayState.PositionTicks.Value;
+            var userSettings = _userSettingsStore.Get(session.UserId);
             var cache = GetCueCache(itemId);
 
             if (_active.TryGetValue(session.Id, out var active) && active.ItemKey != itemKey)
             {
-                await ResumeIfNeededAsync(active.ItemKey, active, configuration, cancellationToken)
-                    .ConfigureAwait(false);
+                await CleanupAsync(active, cancellationToken).ConfigureAwait(false);
                 _active.Remove(session.Id);
             }
 
@@ -133,24 +135,27 @@ public sealed class FilterWorker : BackgroundService
                 positionTicks >= c.StartTicks && positionTicks < c.EndTicks);
             if (cue is null)
             {
-                if (active.Paused)
-                {
-                    await ResumeIfNeededAsync(itemKey, active, configuration, cancellationToken)
-                        .ConfigureAwait(false);
-                    active.Reset();
-                }
-
+                await CleanupAsync(active, cancellationToken).ConfigureAwait(false);
                 continue;
             }
 
             if (active.CueStartTicks != cue.StartTicks)
             {
+                await CleanupAsync(active, cancellationToken).ConfigureAwait(false);
                 active.Reset();
                 active.CueStartTicks = cue.StartTicks;
                 active.CueEndTicks = cue.EndTicks;
+                active.State = userSettings.FilterState;
+
+                if (active.State == ProfanityFilterState.Off)
+                {
+                    continue;
+                }
+
                 active.Detection = await cache.GetDetectionAsync(
                         cue.Text,
                         configuration,
+                        userSettings.CustomWords,
                         _detector,
                         httpClient,
                         cancellationToken)
@@ -163,62 +168,83 @@ public sealed class FilterWorker : BackgroundService
                 }
 
                 _logger.LogInformation(
-                    "Profanity detected for {User}: {Words} ({Confidence:P0}, {Source})",
+                    "Profanity detected for {User}: {Words} ({Confidence:P0}, {Source}, {Action})",
                     session.UserName,
                     string.Join(", ", active.Detection.DetectedWords),
                     active.Detection.Confidence,
-                    active.Detection.Source);
+                    active.Detection.Source,
+                    active.State);
             }
 
-            if (active.Detection is null || !active.Detection.IsProfane)
+            if (active.Detection is null
+                || !active.Detection.IsProfane
+                || active.State == ProfanityFilterState.Off
+                || active.Completed)
             {
                 continue;
             }
 
-            if (!active.ActionSent && positionTicks >= cue.StartTicks)
+            if (!active.ActionSent)
             {
                 active.ActionSent = true;
                 active.ActionSentAt = DateTime.UtcNow;
 
-                if (configuration.Action == FilterAction.Skip)
+                switch (active.State)
                 {
-                    await SendAsync(session.Id, PlaystateCommand.Seek, cue.EndTicks, configuration.SkipPaddingMs, cancellationToken)
-                        .ConfigureAwait(false);
-                    active.Completed = true;
-                }
-                else
-                {
-                    await SendAsync(session.Id, PlaystateCommand.Pause, null, 0, cancellationToken)
-                        .ConfigureAwait(false);
-                    active.Paused = true;
+                    case ProfanityFilterState.Skip:
+                        await SendSeekAsync(
+                                session.Id,
+                                cue.EndTicks,
+                                configuration.SkipPaddingMs,
+                                cancellationToken)
+                            .ConfigureAwait(false);
+                        active.Completed = true;
+                        break;
+
+                    case ProfanityFilterState.Bleep:
+                        await SendGeneralAsync(session.Id, GeneralCommandType.Mute, cancellationToken)
+                            .ConfigureAwait(false);
+                        active.Muted = true;
+                        break;
+
+                    default:
+                        await SendPlaystateAsync(session.Id, PlaystateCommand.Pause, null, cancellationToken)
+                            .ConfigureAwait(false);
+                        active.Paused = true;
+                        break;
                 }
             }
 
-            if (!active.Paused)
+            if (!active.Paused && !active.Muted)
             {
                 continue;
             }
 
             var cueDuration = TimeSpan.FromTicks(cue.EndTicks - cue.StartTicks);
-            var pauseElapsed = DateTime.UtcNow - active.ActionSentAt;
             var minimumPause = cueDuration < TimeSpan.FromMilliseconds(200)
                 ? TimeSpan.FromMilliseconds(200)
                 : cueDuration;
 
-            if (pauseElapsed < minimumPause)
+            if (DateTime.UtcNow - active.ActionSentAt < minimumPause)
             {
                 continue;
             }
 
-            if (configuration.Action == FilterAction.Both)
+            switch (active.State)
             {
-                await SendAsync(session.Id, PlaystateCommand.Seek, cue.EndTicks, configuration.SkipPaddingMs, cancellationToken)
-                    .ConfigureAwait(false);
+                case ProfanityFilterState.Bleep:
+                    await SendGeneralAsync(session.Id, GeneralCommandType.Unmute, cancellationToken)
+                        .ConfigureAwait(false);
+                    active.Muted = false;
+                    break;
+
+                case ProfanityFilterState.Mute:
+                    await SendPlaystateAsync(session.Id, PlaystateCommand.Unpause, null, cancellationToken)
+                        .ConfigureAwait(false);
+                    active.Paused = false;
+                    break;
             }
 
-            await SendAsync(session.Id, PlaystateCommand.Unpause, null, 0, cancellationToken)
-                .ConfigureAwait(false);
-            active.Paused = false;
             active.Completed = true;
         }
 
@@ -226,8 +252,7 @@ public sealed class FilterWorker : BackgroundService
         {
             if (_active.Remove(stale, out var removed))
             {
-                await ResumeIfNeededAsync(removed.ItemKey, removed, configuration, cancellationToken)
-                    .ConfigureAwait(false);
+                await CleanupAsync(removed, cancellationToken).ConfigureAwait(false);
             }
         }
     }
@@ -240,9 +265,7 @@ public sealed class FilterWorker : BackgroundService
         }
 
         var path = FindSubtitlePath(itemId);
-        var cues = path is null
-            ? Array.Empty<SubtitleCue>()
-            : SubtitleParser.ParseFile(path);
+        var cues = path is null ? Array.Empty<SubtitleCue>() : SubtitleParser.ParseFile(path);
         cache = new CueCache(path, cues);
         _cues[itemId] = cache;
         return cache;
@@ -294,43 +317,37 @@ public sealed class FilterWorker : BackgroundService
         return null;
     }
 
-    private async Task ResumeIfNeededAsync(
-        string itemKey,
-        ActiveFilter active,
-        PluginConfiguration? configuration,
-        CancellationToken cancellationToken)
+    private async Task CleanupAsync(ActiveFilter active, CancellationToken cancellationToken)
     {
-        if (!active.Paused)
-        {
-            return;
-        }
+        var sessionId = ExtractSessionId(active.ItemKey);
 
-        var lastColon = itemKey.LastIndexOf(':');
-        var sessionId = lastColon >= 0 ? itemKey[..lastColon] : itemKey;
-
-        if (configuration?.Action == FilterAction.Both && active.CueEndTicks > 0)
+        if (active.Paused)
         {
-            await SendAsync(sessionId, PlaystateCommand.Seek, active.CueEndTicks, configuration.SkipPaddingMs, cancellationToken)
+            await SendPlaystateAsync(sessionId, PlaystateCommand.Unpause, null, cancellationToken)
                 .ConfigureAwait(false);
+            active.Paused = false;
         }
 
-        await SendAsync(sessionId, PlaystateCommand.Unpause, null, 0, cancellationToken)
-            .ConfigureAwait(false);
-        active.Paused = false;
+        if (active.Muted)
+        {
+            await SendGeneralAsync(sessionId, GeneralCommandType.Unmute, cancellationToken)
+                .ConfigureAwait(false);
+            active.Muted = false;
+        }
+
+        active.Reset();
     }
 
-    private async Task SendAsync(
+    private async Task SendPlaystateAsync(
         string sessionId,
         PlaystateCommand command,
         long? seekTicks,
-        int paddingMs,
         CancellationToken cancellationToken)
     {
         var request = new PlaystateRequest { Command = command };
         if (seekTicks is not null)
         {
-            var target = seekTicks.Value + TimeSpan.FromMilliseconds(Math.Max(0, paddingMs)).Ticks;
-            request.SeekPositionTicks = Math.Max(0, target);
+            request.SeekPositionTicks = Math.Max(0, seekTicks.Value);
         }
 
         try
@@ -342,6 +359,43 @@ public sealed class FilterWorker : BackgroundService
         {
             _logger.LogWarning(ex, "Failed to send {Command} to session {SessionId}", command, sessionId);
         }
+    }
+
+    private async Task SendSeekAsync(
+        string sessionId,
+        long cueEndTicks,
+        int paddingMs,
+        CancellationToken cancellationToken)
+    {
+        var target = cueEndTicks + TimeSpan.FromMilliseconds(Math.Max(0, paddingMs)).Ticks;
+        await SendPlaystateAsync(sessionId, PlaystateCommand.Seek, target, cancellationToken)
+            .ConfigureAwait(false);
+    }
+
+    private async Task SendGeneralAsync(
+        string sessionId,
+        GeneralCommandType command,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            await _sessionManager.SendGeneralCommand(
+                    null,
+                    sessionId,
+                    new GeneralCommand { Name = command },
+                    cancellationToken)
+                .ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Failed to send {Command} to session {SessionId}", command, sessionId);
+        }
+    }
+
+    private static string ExtractSessionId(string itemKey)
+    {
+        var index = itemKey.LastIndexOf(':');
+        return index >= 0 ? itemKey[..index] : itemKey;
     }
 
     private sealed class ActiveFilter
@@ -357,11 +411,15 @@ public sealed class FilterWorker : BackgroundService
 
         public long CueEndTicks { get; set; }
 
+        public ProfanityFilterState State { get; set; }
+
         public DetectionResult? Detection { get; set; }
 
         public bool ActionSent { get; set; }
 
         public bool Paused { get; set; }
+
+        public bool Muted { get; set; }
 
         public bool Completed { get; set; }
 
@@ -371,9 +429,11 @@ public sealed class FilterWorker : BackgroundService
         {
             CueStartTicks = 0;
             CueEndTicks = 0;
+            State = ProfanityFilterState.Off;
             Detection = null;
             ActionSent = false;
             Paused = false;
+            Muted = false;
             Completed = false;
             ActionSentAt = default;
         }
@@ -396,6 +456,7 @@ public sealed class FilterWorker : BackgroundService
         public async Task<DetectionResult> GetDetectionAsync(
             string text,
             PluginConfiguration configuration,
+            string customWords,
             ProfanityDetector detector,
             HttpClient httpClient,
             CancellationToken cancellationToken)
@@ -404,15 +465,18 @@ public sealed class FilterWorker : BackgroundService
                 '\u001f',
                 text,
                 configuration.ConfidenceThreshold.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                configuration.AiEnabled,
                 configuration.AiServiceUrl,
-                configuration.CustomWords);
+                configuration.AiApiKey,
+                configuration.AiModel,
+                customWords);
 
             if (_detections.TryGetValue(key, out var cached))
             {
                 return cached;
             }
 
-            var result = await detector.DetectAsync(text, configuration, httpClient, cancellationToken)
+            var result = await detector.DetectAsync(text, configuration, customWords, httpClient, cancellationToken)
                 .ConfigureAwait(false);
             _detections[key] = result;
             return result;

@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Net.Http;
 using System.Net.Http.Json;
+using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using System.Threading;
@@ -25,33 +26,23 @@ public sealed record DetectionResult(
     string Source);
 
 /// <summary>
-/// Detects profanity using the built-in matcher, or an optional external AI service.
+/// Detects profanity using the user's word list, or the optional AI companion.
 /// </summary>
 public sealed class ProfanityDetector
 {
-    private static readonly string[] DefaultPatterns =
-    {
-        "fuck", "fucking", "f#ck", "f*ck", "f_ck",
-        "shit", "sh*t", "s#it",
-        "bitch", "bi*tch", "b*tch",
-        "asshole", "a$$hole", "a#shole",
-        "damn", "d@mn", "d##n", "goddamn", "goddamnit",
-        "hell", "h3ll",
-        "crap", "cr*p", "c*r@p",
-        "bullshit"
-    };
-
     /// <summary>
     /// Checks text for profanity.
     /// </summary>
     /// <param name="text">The text to check.</param>
-    /// <param name="configuration">Plugin configuration.</param>
-    /// <param name="httpClient">HTTP client used for the optional external service.</param>
+    /// <param name="configuration">Server configuration.</param>
+    /// <param name="customWords">The user's words, one per line or comma separated.</param>
+    /// <param name="httpClient">HTTP client used for the optional AI companion.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>The detection result.</returns>
     public async Task<DetectionResult> DetectAsync(
         string text,
         PluginConfiguration configuration,
+        string customWords,
         HttpClient httpClient,
         CancellationToken cancellationToken)
     {
@@ -60,7 +51,7 @@ public sealed class ProfanityDetector
             return new DetectionResult(false, 0F, Array.Empty<string>(), "local");
         }
 
-        if (!string.IsNullOrWhiteSpace(configuration.AiServiceUrl))
+        if (configuration.AiEnabled && !string.IsNullOrWhiteSpace(configuration.AiServiceUrl))
         {
             var remote = await TryRemoteAsync(text, configuration, httpClient, cancellationToken)
                 .ConfigureAwait(false);
@@ -68,57 +59,106 @@ public sealed class ProfanityDetector
             {
                 return remote;
             }
-        }
 
-        return DetectLocal(text, configuration);
-    }
-
-    private static DetectionResult DetectLocal(string text, PluginConfiguration configuration)
-    {
-        var words = BuildPatterns(configuration.CustomWords)
-            .Distinct(StringComparer.OrdinalIgnoreCase)
-            .ToArray();
-
-        var detected = new List<string>();
-        foreach (var word in words)
-        {
-            var escaped = Regex.Escape(word.ToLowerInvariant())
-                .Replace(@"\*", "[*#_$]", StringComparison.Ordinal)
-                .Replace(@"\#", "[*#_$]", StringComparison.Ordinal)
-                .Replace(@"\_", "[*#_$]", StringComparison.Ordinal)
-                .Replace(@"\$", "[*#_$]", StringComparison.Ordinal);
-            var pattern = @"(?<!\w)" + escaped + @"(?!\w)";
-            if (Regex.IsMatch(text, pattern, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant))
+            if (!configuration.FallbackToLocal)
             {
-                detected.Add(word);
+                return new DetectionResult(false, 0F, Array.Empty<string>(), "ai-service-unavailable");
             }
         }
 
-        var confidence = detected.Count == 0 ? 0F : Math.Min(1F, 0.9F + (detected.Count - 1) * 0.05F);
-        return new DetectionResult(
-            confidence >= configuration.ConfidenceThreshold,
-            confidence,
-            detected,
-            "local");
+        return DetectLocal(text, customWords, configuration.ConfidenceThreshold);
     }
 
-    private static IEnumerable<string> BuildPatterns(string? customWords)
+    /// <summary>
+    /// Builds the regex patterns for a user's word list.
+    /// </summary>
+    /// <param name="customWords">The user's words.</param>
+    /// <returns>The patterns.</returns>
+    public static IReadOnlyList<string> BuildPatterns(string? customWords)
     {
-        foreach (var pattern in DefaultPatterns)
-        {
-            yield return pattern;
-        }
-
         if (string.IsNullOrWhiteSpace(customWords))
         {
-            yield break;
+            return Array.Empty<string>();
         }
 
-        var parts = customWords.Split(new[] { '\n', '\r', ',' }, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-        foreach (var part in parts)
+        var parts = customWords.Split(
+            new[] { '\n', '\r', ',' },
+            StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+
+        return parts
+            .Where(part => part.Length > 0)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToArray();
+    }
+
+    /// <summary>
+    /// Builds a case-insensitive regex that matches any of the supplied words,
+    /// including obfuscations such as f#ck and a$$hole.
+    /// </summary>
+    /// <param name="words">The words to match.</param>
+    /// <returns>The compiled regex, or null when no words are configured.</returns>
+    public static Regex? BuildMatcher(IEnumerable<string> words)
+    {
+        var alternatives = words
+            .Select(word => EscapeVariations(word.ToLowerInvariant()))
+            .Where(pattern => pattern.Length > 0)
+            .ToArray();
+
+        if (alternatives.Length == 0)
         {
-            yield return part;
+            return null;
         }
+
+        return new Regex(
+            @"(?<!\w)(?:" + string.Join('|', alternatives) + @")(?!\w)",
+            RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled);
+    }
+
+    private static string EscapeVariations(string word)
+    {
+        var builder = new StringBuilder();
+        foreach (var character in word)
+        {
+            switch (character)
+            {
+                case '*':
+                case '#':
+                case '$':
+                case '_':
+                    builder.Append("[*#_$]");
+                    break;
+                case ' ':
+                    builder.Append(@"\s+");
+                    break;
+                default:
+                    builder.Append(Regex.Escape(character.ToString()));
+                    break;
+            }
+        }
+
+        return builder.ToString();
+    }
+
+    private static DetectionResult DetectLocal(string text, string customWords, float threshold)
+    {
+        var matcher = BuildMatcher(BuildPatterns(customWords));
+        if (matcher is null)
+        {
+            return new DetectionResult(false, 0F, Array.Empty<string>(), "local");
+        }
+
+        var detected = matcher.Matches(text)
+            .Select(match => match.Value)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToArray();
+
+        if (detected.Length == 0)
+        {
+            return new DetectionResult(false, 0F, Array.Empty<string>(), "local");
+        }
+
+        var confidence = Math.Min(1F, 0.9F + (detected.Length - 1) * 0.05F);
+        return new DetectionResult(confidence >= threshold, confidence, detected, "local");
     }
 
     private static async Task<DetectionResult?> TryRemoteAsync(
@@ -129,27 +169,44 @@ public sealed class ProfanityDetector
     {
         try
         {
-            var baseUrl = configuration.AiServiceUrl.TrimEnd('/');
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-            timeout.CancelAfter(TimeSpan.FromSeconds(3));
+            timeout.CancelAfter(TimeSpan.FromSeconds(Math.Max(1, configuration.AiTimeoutSeconds)));
 
-            using var response = await httpClient.PostAsJsonAsync(
-                baseUrl + "/api/filter",
-                new { text, confidenceThreshold = configuration.ConfidenceThreshold },
-                timeout.Token).ConfigureAwait(false);
+            var baseUrl = configuration.AiServiceUrl.TrimEnd('/');
+            using var request = new HttpRequestMessage(HttpMethod.Post, baseUrl + "/api/filter");
+            request.Content = JsonContent.Create(new
+            {
+                text,
+                confidenceThreshold = configuration.ConfidenceThreshold,
+                model = configuration.AiModel
+            });
 
+            if (!string.IsNullOrWhiteSpace(configuration.AiApiKey))
+            {
+                request.Headers.TryAddWithoutValidation("X-Api-Key", configuration.AiApiKey);
+            }
+
+            using var response = await httpClient.SendAsync(request, timeout.Token).ConfigureAwait(false);
             if (!response.IsSuccessStatusCode)
             {
                 return null;
             }
 
             using var document = await JsonDocument.ParseAsync(
-                await response.Content.ReadAsStreamAsync(timeout.Token).ConfigureAwait(false),
-                cancellationToken: timeout.Token).ConfigureAwait(false);
+                    await response.Content.ReadAsStreamAsync(timeout.Token).ConfigureAwait(false),
+                    cancellationToken: timeout.Token)
+                .ConfigureAwait(false);
 
             var root = document.RootElement;
-            var isProfane = root.GetProperty("isProfane").GetBoolean();
-            var confidence = root.TryGetProperty("confidence", out var c) ? c.GetSingle() : 0F;
+            if (!root.TryGetProperty("isProfane", out var profaneElement))
+            {
+                return null;
+            }
+
+            var isProfane = profaneElement.GetBoolean();
+            var confidence = root.TryGetProperty("confidence", out var c) && c.TryGetSingle(out var value)
+                ? value
+                : 0F;
             var detected = root.TryGetProperty("detectedWords", out var words) && words.ValueKind == JsonValueKind.Array
                 ? words.EnumerateArray().Select(w => w.GetString() ?? string.Empty).Where(w => w.Length > 0).ToArray()
                 : Array.Empty<string>();

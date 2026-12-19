@@ -3,22 +3,7 @@ using MediaBrowser.Model.Plugins;
 namespace Jellyfin.Plugin.ProfanityFilter.Configuration;
 
 /// <summary>
-/// How the plugin reacts when profanity is detected.
-/// </summary>
-public enum FilterAction
-{
-    /// <summary>Pause playback until the filtered cue ends.</summary>
-    Mute,
-
-    /// <summary>Seek past the filtered cue.</summary>
-    Skip,
-
-    /// <summary>Pause, then seek past the filtered cue.</summary>
-    Both
-}
-
-/// <summary>
-/// Plugin configuration.
+/// Server-wide settings. Per-user choices are stored separately.
 /// </summary>
 public sealed class PluginConfiguration : BasePluginConfiguration
 {
@@ -28,31 +13,40 @@ public sealed class PluginConfiguration : BasePluginConfiguration
     public PluginConfiguration()
     {
         Enabled = true;
-        AiServiceUrl = string.Empty;
         ConfidenceThreshold = 0.5F;
-        Action = FilterAction.Both;
-        CustomWords = "fuck\nshit\nbitch\nasshole\ndamn";
         SkipPaddingMs = 250;
+        AiEnabled = false;
+        AiServiceUrl = string.Empty;
+        AiApiKey = string.Empty;
+        AiModel = "tinyllama";
+        AiTimeoutSeconds = 3;
+        FallbackToLocal = true;
     }
 
-    /// <summary>Gets or sets a value indicating whether filtering is enabled.</summary>
+    /// <summary>Gets or sets a value indicating whether filtering is enabled server-wide.</summary>
     public bool Enabled { get; set; }
 
-    /// <summary>
-    /// Gets or sets the optional base URL of an external AI classifier.
-    /// Leave empty to use the built-in word matcher.
-    /// </summary>
-    public string AiServiceUrl { get; set; } = string.Empty;
-
-    /// <summary>Gets or sets the minimum confidence required to filter audio.</summary>
+    /// <summary>Gets or sets the minimum confidence required to act on a detection.</summary>
     public float ConfidenceThreshold { get; set; }
 
-    /// <summary>Gets or sets the action to take when profanity is detected.</summary>
-    public FilterAction Action { get; set; }
-
-    /// <summary>Gets or sets custom words, one per line or comma separated.</summary>
-    public string CustomWords { get; set; } = string.Empty;
-
-    /// <summary>Gets or sets extra milliseconds to skip past a filtered cue.</summary>
+    /// <summary>Gets or sets extra milliseconds added after a skipped cue.</summary>
     public int SkipPaddingMs { get; set; }
+
+    /// <summary>Gets or sets a value indicating whether the AI companion is used.</summary>
+    public bool AiEnabled { get; set; }
+
+    /// <summary>Gets or sets the base URL of the AI companion service.</summary>
+    public string AiServiceUrl { get; set; } = string.Empty;
+
+    /// <summary>Gets or sets the API key sent to the AI companion service.</summary>
+    public string AiApiKey { get; set; } = string.Empty;
+
+    /// <summary>Gets or sets the model name sent to the AI companion service.</summary>
+    public string AiModel { get; set; } = string.Empty;
+
+    /// <summary>Gets or sets the AI companion request timeout in seconds.</summary>
+    public int AiTimeoutSeconds { get; set; }
+
+    /// <summary>Gets or sets a value indicating whether to fall back to local matching if AI fails.</summary>
+    public bool FallbackToLocal { get; set; }
 }

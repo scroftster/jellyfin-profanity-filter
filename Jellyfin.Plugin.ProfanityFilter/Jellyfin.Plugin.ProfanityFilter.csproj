@@ -4,8 +4,8 @@
     <TargetFrameworks>net10.0;net9.0</TargetFrameworks>
     <RootNamespace>Jellyfin.Plugin.ProfanityFilter</RootNamespace>
     <AssemblyName>Jellyfin.Plugin.ProfanityFilter</AssemblyName>
-    <Version Condition="'$(TargetFramework)' == 'net10.0'">1.1.0.0</Version>
-    <Version Condition="'$(TargetFramework)' == 'net9.0'">1.0.0.0</Version>
+    <Version Condition="'$(TargetFramework)' == 'net10.0'">1.2.0.0</Version>
+    <Version Condition="'$(TargetFramework)' == 'net9.0'">1.1.0.0</Version>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <Nullable>enable</Nullable>
     <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
@@ -30,8 +30,14 @@
   </ItemGroup>
 
   <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+
+  <ItemGroup>
     <None Remove="Configuration\configPage.html" />
+    <None Remove="Configuration\userSettingsPage.html" />
     <EmbeddedResource Include="Configuration\configPage.html" />
+    <EmbeddedResource Include="Configuration\userSettingsPage.html" />
   </ItemGroup>
 
 </Project>

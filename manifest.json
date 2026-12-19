@@ -8,19 +8,19 @@
         "category": "Audio",
         "versions": [
             {
-                "version": "1.1.0.0",
+                "version": "1.2.0.0",
                 "changelog": ".NET plugin build for Jellyfin 12.x.",
                 "targetAbi": "12.0.0.0",
                 "sourceUrl": "https://raw.githubusercontent.com/scroftster/jellyfin-profanity-filter/main/dist/Jellyfin.Plugin.ProfanityFilter-12.0.0.0.zip",
-                "checksum": "e6908cfd3484a34738953fbf09c9c3bd",
+                "checksum": "abbde17bfdf1e1ce34773e071bbe57e5",
                 "timestamp": "2026-12-18T00:00:00Z"
             },
             {
-                "version": "1.0.0.0",
+                "version": "1.1.0.0",
                 "changelog": ".NET plugin build for Jellyfin 10.11.x.",
                 "targetAbi": "10.11.0.0",
                 "sourceUrl": "https://raw.githubusercontent.com/scroftster/jellyfin-profanity-filter/main/dist/Jellyfin.Plugin.ProfanityFilter-10.11.0.0.zip",
-                "checksum": "25ccd789d0bf8c81a49342696a233bed",
+                "checksum": "03384f906b47b61fcfc35b0d8737bf37",
                 "timestamp": "2026-12-18T00:00:00Z"
             }
         ]
