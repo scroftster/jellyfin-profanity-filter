@@ -66,8 +66,11 @@ public sealed partial class HlsAudioFilterMiddleware
     /// </summary>
     public async Task InvokeAsync(HttpContext context)
     {
-        if (!TryParseSegment(context.Request, out var segment))
+        if (!TryParseSegment(context.Request, out var segment)
+            || !string.Equals(segment.Container, "ts", StringComparison.OrdinalIgnoreCase))
         {
+            // Only self-contained MPEG-TS segments can be re-encoded safely. fMP4
+            // segments depend on their init segment and are passed through untouched.
             await _next(context).ConfigureAwait(false);
             return;
         }
@@ -108,14 +111,6 @@ public sealed partial class HlsAudioFilterMiddleware
 
         var settings = _userSettingsStore.Get(userId.Value);
         if (settings.FilterState is not (ProfanityFilterState.Bleep or ProfanityFilterState.Mute))
-        {
-            await WriteOriginalAsync(context, buffer, originalFeature).ConfigureAwait(false);
-            return;
-        }
-
-        // fMP4 media segments depend on their separate init segment (-1.mp4) and
-        // cannot be re-muxed independently; MPEG-TS segments are self-contained.
-        if (!string.Equals(segment.Container, "ts", StringComparison.OrdinalIgnoreCase))
         {
             await WriteOriginalAsync(context, buffer, originalFeature).ConfigureAwait(false);
             return;
@@ -184,8 +179,7 @@ public sealed partial class HlsAudioFilterMiddleware
 
         context.Response.Headers.Remove("Content-Length");
         context.Response.ContentLength = silenced.Length;
-        await context.Response.Body.WriteAsync(silenced, context.RequestAborted).ConfigureAwait(false);
-        await originalFeature.CompleteAsync().ConfigureAwait(false);
+        await WriteToOriginalAsync(originalFeature, silenced, context.RequestAborted).ConfigureAwait(false);
 
         _logger.LogInformation(
             "Silenced {Count} profane window(s) in HLS audio for user {UserId}, item {ItemId} at {FromSeconds:F1}s",
@@ -249,10 +243,26 @@ public sealed partial class HlsAudioFilterMiddleware
     {
         if (buffer.Length > 0)
         {
-            await context.Response.Body.WriteAsync(buffer.GetBuffer().AsMemory(0, (int)buffer.Length), context.RequestAborted)
+            await WriteToOriginalAsync(
+                    originalFeature,
+                    buffer.GetBuffer().AsMemory(0, (int)buffer.Length),
+                    context.RequestAborted)
                 .ConfigureAwait(false);
+            return;
         }
 
+        await originalFeature.CompleteAsync().ConfigureAwait(false);
+    }
+
+    private static async Task WriteToOriginalAsync(
+        IHttpResponseBodyFeature originalFeature,
+        ReadOnlyMemory<byte> bytes,
+        System.Threading.CancellationToken cancellationToken)
+    {
+        // Write via the original response body feature rather than context.Response.Body:
+        // the latter can be cached by another middleware wrapping the response feature.
+        await originalFeature.StartAsync(cancellationToken).ConfigureAwait(false);
+        await originalFeature.Stream.WriteAsync(bytes, cancellationToken).ConfigureAwait(false);
         await originalFeature.CompleteAsync().ConfigureAwait(false);
     }
 
