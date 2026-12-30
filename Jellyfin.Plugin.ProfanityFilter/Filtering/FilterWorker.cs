@@ -1,14 +1,11 @@
 using System;
 using System.Collections.Generic;
-using System.IO;
 using System.Linq;
 using System.Net.Http;
 using System.Threading;
 using System.Threading.Tasks;
 using Jellyfin.Plugin.ProfanityFilter.Configuration;
-using MediaBrowser.Controller.Library;
 using MediaBrowser.Controller.Session;
-using MediaBrowser.Model.Entities;
 using MediaBrowser.Model.Session;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -23,29 +20,25 @@ public sealed class FilterWorker : BackgroundService
     private static readonly TimeSpan PollInterval = TimeSpan.FromMilliseconds(250);
 
     private readonly ISessionManager _sessionManager;
-    private readonly ILibraryManager _libraryManager;
-    private readonly IMediaSourceManager _mediaSourceManager;
+    private readonly CueProvider _cueProvider;
     private readonly IHttpClientFactory _httpClientFactory;
     private readonly UserSettingsStore _userSettingsStore;
     private readonly ILogger<FilterWorker> _logger;
-    private readonly ProfanityDetector _detector = new();
     private readonly Dictionary<string, ActiveFilter> _active = new(StringComparer.Ordinal);
-    private readonly Dictionary<Guid, CueCache> _cues = new();
+    private readonly HashSet<string> _loggedStreamOnlyClients = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>
     /// Initializes a new instance of the <see cref="FilterWorker"/> class.
     /// </summary>
     public FilterWorker(
         ISessionManager sessionManager,
-        ILibraryManager libraryManager,
-        IMediaSourceManager mediaSourceManager,
+        CueProvider cueProvider,
         IHttpClientFactory httpClientFactory,
         UserSettingsStore userSettingsStore,
         ILogger<FilterWorker> logger)
     {
         _sessionManager = sessionManager;
-        _libraryManager = libraryManager;
-        _mediaSourceManager = mediaSourceManager;
+        _cueProvider = cueProvider;
         _httpClientFactory = httpClientFactory;
         _userSettingsStore = userSettingsStore;
         _logger = logger;
@@ -100,9 +93,22 @@ public sealed class FilterWorker : BackgroundService
         {
             if (session.NowPlayingItem is null
                 || session.PlayState.PositionTicks is null
-                || string.IsNullOrEmpty(session.Id)
-                || !session.SupportsMediaControl)
+                || string.IsNullOrEmpty(session.Id))
             {
+                continue;
+            }
+
+            if (!session.SupportsMediaControl)
+            {
+                // Clients such as the official Roku app do not implement Jellyfin
+                // remote control; HlsAudioFilterMiddleware silences their streams instead.
+                if (_loggedStreamOnlyClients.Add(session.Client ?? "Unknown"))
+                {
+                    _logger.LogInformation(
+                        "Client {Client} has no remote-control support; using server-side HLS audio muting",
+                        session.Client);
+                }
+
                 continue;
             }
 
@@ -117,7 +123,7 @@ public sealed class FilterWorker : BackgroundService
             var itemKey = session.Id + ":" + itemId;
             var positionTicks = session.PlayState.PositionTicks.Value;
             var userSettings = _userSettingsStore.Get(session.UserId);
-            var cache = GetCueCache(itemId);
+            var cues = _cueProvider.GetCues(itemId);
 
             if (_active.TryGetValue(session.Id, out var active) && active.ItemKey != itemKey)
             {
@@ -131,7 +137,7 @@ public sealed class FilterWorker : BackgroundService
                 _active[session.Id] = active;
             }
 
-            var cue = cache.Cues.FirstOrDefault(c =>
+            var cue = cues.FirstOrDefault(c =>
                 positionTicks >= c.StartTicks && positionTicks < c.EndTicks);
             if (cue is null)
             {
@@ -152,27 +158,27 @@ public sealed class FilterWorker : BackgroundService
                     continue;
                 }
 
-                active.Detection = await cache.GetDetectionAsync(
-                        cue.Text,
+                var detected = await _cueProvider.GetProfaneCuesAsync(
+                        itemId,
+                        cue.StartTicks,
+                        cue.EndTicks,
                         configuration,
                         userSettings.CustomWords,
-                        _detector,
                         httpClient,
                         cancellationToken)
                     .ConfigureAwait(false);
 
-                if (!active.Detection.IsProfane)
+                if (detected.Count == 0)
                 {
                     active.Reset();
                     continue;
                 }
 
+                active.Detection = new DetectionResult(true, 1F, Array.Empty<string>(), "Filter");
                 _logger.LogInformation(
-                    "Profanity detected for {User}: {Words} ({Confidence:P0}, {Source}, {Action})",
+                    "Profanity detected for {User} at {StartSeconds:F1}s ({Action})",
                     session.UserName,
-                    string.Join(", ", active.Detection.DetectedWords),
-                    active.Detection.Confidence,
-                    active.Detection.Source,
+                    cue.StartTicks / (double)TimeSpan.TicksPerSecond,
                     active.State);
             }
 
@@ -188,6 +194,8 @@ public sealed class FilterWorker : BackgroundService
             {
                 active.ActionSent = true;
                 active.ActionSentAt = DateTime.UtcNow;
+                var supportsMute = session.Capabilities?.SupportedCommands?.Contains(GeneralCommandType.Mute) ?? true;
+                var supportsUnmute = session.Capabilities?.SupportedCommands?.Contains(GeneralCommandType.Unmute) ?? true;
 
                 switch (active.State)
                 {
@@ -202,15 +210,33 @@ public sealed class FilterWorker : BackgroundService
                         break;
 
                     case ProfanityFilterState.Bleep:
-                        await SendGeneralAsync(session.Id, GeneralCommandType.Mute, cancellationToken)
-                            .ConfigureAwait(false);
-                        active.Muted = true;
+                        if (supportsMute)
+                        {
+                            await SendGeneralAsync(session.Id, GeneralCommandType.Mute, cancellationToken)
+                                .ConfigureAwait(false);
+                            active.Muted = true;
+                            active.CanUnmute = supportsUnmute;
+                            _logger.LogInformation("Bleep mute sent to session {SessionId} ({User}, client={Client})", session.Id, session.UserName, session.Client);
+                        }
+                        else
+                        {
+                            // Fallback: if the client cannot be muted remotely, pause instead.
+                            var supported = session.Capabilities?.SupportedCommands is null
+                                ? "(unknown)"
+                                : string.Join(",", session.Capabilities.SupportedCommands);
+                            _logger.LogWarning("Session {SessionId} ({Client}) does not support Mute (supported: {Supported}); falling back to pause", session.Id, session.Client, supported);
+                            await SendPlaystateAsync(session.Id, PlaystateCommand.Pause, null, cancellationToken)
+                                .ConfigureAwait(false);
+                            active.Paused = true;
+                            active.State = ProfanityFilterState.Mute;
+                        }
                         break;
 
                     default:
                         await SendPlaystateAsync(session.Id, PlaystateCommand.Pause, null, cancellationToken)
                             .ConfigureAwait(false);
                         active.Paused = true;
+                        _logger.LogDebug("Mute pause sent to session {SessionId} ({User})", session.Id, session.UserName);
                         break;
                 }
             }
@@ -233,8 +259,15 @@ public sealed class FilterWorker : BackgroundService
             switch (active.State)
             {
                 case ProfanityFilterState.Bleep:
-                    await SendGeneralAsync(session.Id, GeneralCommandType.Unmute, cancellationToken)
-                        .ConfigureAwait(false);
+                    if (active.CanUnmute)
+                    {
+                        await SendGeneralAsync(session.Id, GeneralCommandType.Unmute, cancellationToken)
+                            .ConfigureAwait(false);
+                    }
+                    else
+                    {
+                        _logger.LogWarning("Session {SessionId} was muted for bleep but cannot be unmuted remotely", session.Id);
+                    }
                     active.Muted = false;
                     break;
 
@@ -257,66 +290,6 @@ public sealed class FilterWorker : BackgroundService
         }
     }
 
-    private CueCache GetCueCache(Guid itemId)
-    {
-        if (_cues.TryGetValue(itemId, out var cache))
-        {
-            return cache;
-        }
-
-        var path = FindSubtitlePath(itemId);
-        var cues = path is null ? Array.Empty<SubtitleCue>() : SubtitleParser.ParseFile(path);
-        cache = new CueCache(path, cues);
-        _cues[itemId] = cache;
-        return cache;
-    }
-
-    private string? FindSubtitlePath(Guid itemId)
-    {
-        try
-        {
-            var item = _libraryManager.GetItemById(itemId);
-            var mediaItem = item?.Path;
-            var streams = _mediaSourceManager.GetMediaStreams(itemId);
-
-            var stream = streams.FirstOrDefault(s =>
-                s.Type == MediaStreamType.Subtitle
-                && s.IsTextSubtitleStream
-                && !string.IsNullOrEmpty(s.Path)
-                && (s.Path.EndsWith(".srt", StringComparison.OrdinalIgnoreCase)
-                    || s.Path.EndsWith(".vtt", StringComparison.OrdinalIgnoreCase))
-                && File.Exists(s.Path));
-
-            if (stream is not null)
-            {
-                return stream.Path;
-            }
-
-            if (!string.IsNullOrEmpty(mediaItem))
-            {
-                var directory = Path.GetDirectoryName(mediaItem);
-                if (!string.IsNullOrEmpty(directory))
-                {
-                    var sibling = Directory.EnumerateFiles(directory)
-                        .FirstOrDefault(f =>
-                            f.StartsWith(Path.GetFileNameWithoutExtension(mediaItem), StringComparison.OrdinalIgnoreCase)
-                            && (f.EndsWith(".srt", StringComparison.OrdinalIgnoreCase)
-                                || f.EndsWith(".vtt", StringComparison.OrdinalIgnoreCase)));
-                    if (sibling is not null)
-                    {
-                        return sibling;
-                    }
-                }
-            }
-        }
-        catch (Exception ex)
-        {
-            _logger.LogDebug(ex, "Unable to locate subtitles for item {ItemId}", itemId);
-        }
-
-        return null;
-    }
-
     private async Task CleanupAsync(ActiveFilter active, CancellationToken cancellationToken)
     {
         var sessionId = ExtractSessionId(active.ItemKey);
@@ -330,8 +303,11 @@ public sealed class FilterWorker : BackgroundService
 
         if (active.Muted)
         {
-            await SendGeneralAsync(sessionId, GeneralCommandType.Unmute, cancellationToken)
-                .ConfigureAwait(false);
+            if (active.CanUnmute)
+            {
+                await SendGeneralAsync(sessionId, GeneralCommandType.Unmute, cancellationToken)
+                    .ConfigureAwait(false);
+            }
             active.Muted = false;
         }
 
@@ -421,6 +397,8 @@ public sealed class FilterWorker : BackgroundService
 
         public bool Muted { get; set; }
 
+        public bool CanUnmute { get; set; }
+
         public bool Completed { get; set; }
 
         public DateTime ActionSentAt { get; set; }
@@ -434,52 +412,9 @@ public sealed class FilterWorker : BackgroundService
             ActionSent = false;
             Paused = false;
             Muted = false;
+            CanUnmute = false;
             Completed = false;
             ActionSentAt = default;
-        }
-    }
-
-    private sealed class CueCache
-    {
-        private readonly Dictionary<string, DetectionResult> _detections = new(StringComparer.Ordinal);
-
-        public CueCache(string? path, IReadOnlyList<SubtitleCue> cues)
-        {
-            Path = path;
-            Cues = cues;
-        }
-
-        public string? Path { get; }
-
-        public IReadOnlyList<SubtitleCue> Cues { get; }
-
-        public async Task<DetectionResult> GetDetectionAsync(
-            string text,
-            PluginConfiguration configuration,
-            string customWords,
-            ProfanityDetector detector,
-            HttpClient httpClient,
-            CancellationToken cancellationToken)
-        {
-            var key = string.Join(
-                '\u001f',
-                text,
-                configuration.ConfidenceThreshold.ToString(System.Globalization.CultureInfo.InvariantCulture),
-                configuration.AiEnabled,
-                configuration.AiServiceUrl,
-                configuration.AiApiKey,
-                configuration.AiModel,
-                customWords);
-
-            if (_detections.TryGetValue(key, out var cached))
-            {
-                return cached;
-            }
-
-            var result = await detector.DetectAsync(text, configuration, customWords, httpClient, cancellationToken)
-                .ConfigureAwait(false);
-            _detections[key] = result;
-            return result;
         }
     }
 }

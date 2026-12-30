@@ -2,9 +2,12 @@ using System;
 using System.Linq;
 using Jellyfin.Plugin.ProfanityFilter.Configuration;
 using Jellyfin.Plugin.ProfanityFilter.Filtering;
+using MediaBrowser.Common.Configuration;
 using MediaBrowser.Controller;
+using MediaBrowser.Controller.Library;
 using MediaBrowser.Controller.MediaEncoding;
 using MediaBrowser.Controller.Plugins;
+using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -25,8 +28,15 @@ public sealed class PluginServiceRegistrator : IPluginServiceRegistrator
         }
 
         serviceCollection.AddSingleton<UserSettingsStore>(provider => new UserSettingsStore(
-            provider.GetRequiredService<MediaBrowser.Common.Configuration.IApplicationPaths>(),
+            provider.GetRequiredService<IApplicationPaths>(),
             provider.GetRequiredService<ILogger<UserSettingsStore>>()));
+
+        serviceCollection.AddSingleton<CueProvider>(provider => new CueProvider(
+            provider.GetRequiredService<ILibraryManager>(),
+            provider.GetRequiredService<IMediaSourceManager>(),
+            provider.GetRequiredService<ILogger<CueProvider>>()));
+
+        serviceCollection.AddSingleton<IStartupFilter, ProfanityStartupFilter>();
 
         WrapSubtitleEncoder(serviceCollection);
 
