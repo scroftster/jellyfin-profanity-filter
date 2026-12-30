@@ -80,7 +80,7 @@ public sealed class FilteringSubtitleEncoder : ISubtitleEncoder
             encoding = reader.CurrentEncoding;
         }
 
-        var filtered = SubtitleFilter.Apply(content, settings);
+        var filtered = SubtitleFilter.Apply(content, settings, WordListResolver.For(settings));
         if (string.Equals(filtered, content, StringComparison.Ordinal))
         {
             return new MemoryStream(encoding.GetBytes(filtered), writable: false);

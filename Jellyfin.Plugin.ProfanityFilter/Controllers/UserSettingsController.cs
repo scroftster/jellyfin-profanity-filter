@@ -82,7 +82,8 @@ public sealed class UserSettingsController : ControllerBase
         {
             filterStates = Enum.GetNames<ProfanityFilterState>(),
             subtitleStates = Enum.GetNames<SubtitleFilterState>(),
-            defaultWords = UserSettings.DefaultWords
+            defaultWords = UserSettings.DefaultWords,
+            serverDefaultWords = WordListResolver.ServerDefaults()
         });
     }
 
@@ -94,7 +95,10 @@ public sealed class UserSettingsController : ControllerBase
             filterStateName = settings.FilterState.ToString(),
             subtitleFilterState = (int)settings.SubtitleFilterState,
             subtitleFilterStateName = settings.SubtitleFilterState.ToString(),
-            customWords = settings.CustomWords
+            customWords = settings.CustomWords,
+            usingServerDefaults = WordListResolver.IsUsingServerDefaults(settings),
+            serverDefaultWords = WordListResolver.ServerDefaults(),
+            effectiveWords = WordListResolver.For(settings)
         };
     }
 

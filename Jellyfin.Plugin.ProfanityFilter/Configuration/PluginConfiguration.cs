@@ -13,6 +13,7 @@ public sealed class PluginConfiguration : BasePluginConfiguration
     public PluginConfiguration()
     {
         Enabled = true;
+        DefaultWords = UserSettings.DefaultWords;
         ConfidenceThreshold = 0.5F;
         SkipPaddingMs = 250;
         AiEnabled = false;
@@ -25,6 +26,12 @@ public sealed class PluginConfiguration : BasePluginConfiguration
 
     /// <summary>Gets or sets a value indicating whether filtering is enabled server-wide.</summary>
     public bool Enabled { get; set; }
+
+    /// <summary>
+    /// Gets or sets the server-wide default word list. Users with no personal word
+    /// list inherit this list; admins can add words or remove built-in defaults.
+    /// </summary>
+    public string DefaultWords { get; set; } = string.Empty;
 
     /// <summary>Gets or sets the minimum confidence required to act on a detection.</summary>
     public float ConfidenceThreshold { get; set; }

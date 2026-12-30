@@ -163,7 +163,7 @@ public sealed class FilterWorker : BackgroundService
                         cue.StartTicks,
                         cue.EndTicks,
                         configuration,
-                        userSettings.CustomWords,
+                        WordListResolver.For(userSettings),
                         httpClient,
                         cancellationToken)
                     .ConfigureAwait(false);

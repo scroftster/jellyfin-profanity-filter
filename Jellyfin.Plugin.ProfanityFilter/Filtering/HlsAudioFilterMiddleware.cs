@@ -136,7 +136,7 @@ public sealed partial class HlsAudioFilterMiddleware
                     fromTicks,
                     toTicks,
                     configuration,
-                    settings.CustomWords,
+                    WordListResolver.For(settings),
                     httpClient,
                     context.RequestAborted)
                 .ConfigureAwait(false);

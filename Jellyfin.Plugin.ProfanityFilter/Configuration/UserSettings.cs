@@ -82,7 +82,7 @@ public sealed class UserSettings
     {
         FilterState = ProfanityFilterState.Mute;
         SubtitleFilterState = SubtitleFilterState.Obfuscate;
-        CustomWords = DefaultWords;
+        CustomWords = string.Empty;
     }
 
     /// <summary>Gets or sets the playback action.</summary>

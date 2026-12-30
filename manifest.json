@@ -8,19 +8,19 @@
         "category": "Audio",
         "versions": [
             {
-                "version": "1.3.0.0",
-                "changelog": "Mute/bleep audio by silencing profane windows in transcoded HLS segments (fixes clients with no remote control like Roku).",
+                "version": "1.4.0.0",
+                "changelog": "Server-wide editable default word list in plugin settings; users inherit it or set a personal override.",
                 "targetAbi": "12.0.0.0",
                 "sourceUrl": "https://raw.githubusercontent.com/scroftster/jellyfin-profanity-filter/main/dist/Jellyfin.Plugin.ProfanityFilter-12.0.0.0.zip",
-                "checksum": "445d199189fbfa35f6036edf4f55cfc1",
+                "checksum": "2079fbcfda25e744c8f8d963bfe5055a",
                 "timestamp": "2026-12-30T00:00:00Z"
             },
             {
-                "version": "1.2.0.0",
-                "changelog": "Mute/bleep audio by silencing profane windows in transcoded HLS segments (fixes clients with no remote control like Roku).",
+                "version": "1.3.0.0",
+                "changelog": "Server-wide editable default word list in plugin settings; users inherit it or set a personal override.",
                 "targetAbi": "10.11.0.0",
                 "sourceUrl": "https://raw.githubusercontent.com/scroftster/jellyfin-profanity-filter/main/dist/Jellyfin.Plugin.ProfanityFilter-10.11.0.0.zip",
-                "checksum": "4dfbff247acadba105ef43ae6f493a7c",
+                "checksum": "85f861ae4816ba67d923cdf926e8679b",
                 "timestamp": "2026-12-30T00:00:00Z"
             }
         ]

@@ -11,8 +11,13 @@
         label { display: block; font-weight: 600; margin-top: 1rem; }
         select, textarea { width: 100%; box-sizing: border-box; padding: .6rem; font: inherit; }
         textarea { min-height: 220px; font-family: monospace; }
+        textarea:disabled { background: #f0f0f0; color: #555; }
         .hint { font-size: .85rem; color: #666; margin-top: .25rem; }
+        .checkbox-row { display: flex; align-items: center; gap: .5rem; margin-top: 1rem; }
+        .checkbox-row input { width: 1.1rem; height: 1.1rem; }
+        .checkbox-row label { margin-top: 0; }
         button { margin-top: 1.25rem; padding: .6rem 1.1rem; font: inherit; cursor: pointer; }
+        button + button { margin-left: .5rem; }
         #status { margin-top: 1rem; min-height: 1.25rem; color: #166534; }
         .error { color: #b91c1c !important; }
     </style>
@@ -24,7 +29,7 @@
         <label for="filterState">Profanity filter state</label>
         <select id="filterState">
             <option value="0">Off</option>
-            <option value="1">Mute (pause until the line ends)</option>
+            <option value="1">Mute (pause/silence until the line ends)</option>
             <option value="2">Bleep (mute audio until the line ends)</option>
             <option value="3">Skip (seek past the line)</option>
         </select>
@@ -36,9 +41,19 @@
             <option value="2">Remove (delete words from subtitles)</option>
         </select>
 
-        <label for="customWords">Words to filter</label>
+        <div class="checkbox-row">
+            <input type="checkbox" id="useServerDefaults" checked>
+            <label for="useServerDefaults">Use the server-wide default word list</label>
+        </div>
+        <div class="hint" id="serverDefaultsHint"></div>
+
+        <label for="customWords">My personal word list</label>
         <textarea id="customWords"></textarea>
-        <div class="hint">One word or phrase per line. Commas also work. Remove any default word you do not want filtered.</div>
+        <div class="hint">
+            Uncheck the box above to use your own list instead of the server defaults.
+            You can add new words or remove any default word just for you.
+            One word or phrase per line; commas also work.
+        </div>
 
         <div>
             <button id="save">Save</button>
@@ -88,11 +103,31 @@
             el.className = isError ? 'error' : '';
         }
 
+        var serverDefaults = '';
+        var effectiveWords = '';
+
+        function setUseServerDefaults(useDefaults) {
+            var checkbox = document.getElementById('useServerDefaults');
+            var textarea = document.getElementById('customWords');
+            checkbox.checked = useDefaults;
+            textarea.disabled = useDefaults;
+            textarea.value = useDefaults ? serverDefaults : effectiveWords;
+            document.getElementById('serverDefaultsHint').textContent = useDefaults
+                ? 'The admin manages these words in Dashboard > Plugins > Profanity Filter.'
+                : 'Your personal list overrides the server-wide defaults.';
+        }
+
         function render(config) {
+            serverDefaults = config.serverDefaultWords || '';
+            effectiveWords = config.effectiveWords || '';
             document.getElementById('filterState').value = String(config.filterState);
             document.getElementById('subtitleFilterState').value = String(config.subtitleFilterState);
-            document.getElementById('customWords').value = config.customWords || '';
+            setUseServerDefaults(config.usingServerDefaults !== false);
         }
+
+        document.getElementById('useServerDefaults').addEventListener('change', function (e) {
+            setUseServerDefaults(e.target.checked);
+        });
 
         async function load() {
             try {
@@ -103,10 +138,11 @@
         }
 
         document.getElementById('save').addEventListener('click', async function () {
+            var useDefaults = document.getElementById('useServerDefaults').checked;
             var payload = {
                 filterState: parseInt(document.getElementById('filterState').value, 10),
                 subtitleFilterState: parseInt(document.getElementById('subtitleFilterState').value, 10),
-                customWords: document.getElementById('customWords').value
+                customWords: useDefaults ? '' : document.getElementById('customWords').value
             };
             try {
                 render(await callApi('/Plugins/ProfanityFilter/UserSettings', {
@@ -120,7 +156,7 @@
         });
 
         document.getElementById('reset').addEventListener('click', async function () {
-            if (!confirm('Reset your words and filter states to the defaults?')) {
+            if (!confirm('Reset your filter states and word list to the defaults?')) {
                 return;
             }
             try {
