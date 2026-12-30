@@ -25,6 +25,7 @@ public sealed class CueProvider
     private readonly ILogger<CueProvider> _logger;
     private readonly ProfanityDetector _detector = new();
     private readonly Dictionary<Guid, CueCache> _cues = new();
+    private readonly Dictionary<Guid, DateTime> _lastPathChecks = new();
 
     /// <summary>
     /// Initializes a new instance of the <see cref="CueProvider"/> class.
@@ -90,12 +91,36 @@ public sealed class CueProvider
         {
             if (_cues.TryGetValue(itemId, out var cache))
             {
-                return cache;
+                var now = DateTime.UtcNow;
+                // Re-check periodically when no text subtitles were found (they may be
+                // downloaded later) or when the underlying subtitle file has changed.
+                var needsCheck = cache.Cues.Count == 0
+                    || (cache.Path is not null
+                        && (!File.Exists(cache.Path)
+                            || File.GetLastWriteTimeUtc(cache.Path) != cache.FileLastWriteUtc));
+
+                if (!needsCheck
+                    || _lastPathChecks.TryGetValue(itemId, out var lastCheck)
+                        && now - lastCheck < TimeSpan.FromSeconds(5))
+                {
+                    return cache;
+                }
+
+                _lastPathChecks[itemId] = now;
             }
 
             var path = FindSubtitlePath(itemId);
             var cues = path is null ? Array.Empty<SubtitleCue>() : SubtitleParser.ParseFile(path);
-            cache = new CueCache(path, cues);
+            var stamp = path is not null && File.Exists(path) ? File.GetLastWriteTimeUtc(path) : default;
+
+            // Ignore a negative re-check that found nothing if we already have cues.
+            if (cache is not null && cues.Count == 0 && cache.Cues.Count > 0
+                && cache.Path is not null && File.Exists(cache.Path))
+            {
+                return cache;
+            }
+
+            cache = new CueCache(path, stamp, cues);
             _cues[itemId] = cache;
             return cache;
         }
@@ -151,13 +176,16 @@ public sealed class CueProvider
     {
         private readonly Dictionary<string, DetectionResult> _detections = new(StringComparer.Ordinal);
 
-        public CueCache(string? path, IReadOnlyList<SubtitleCue> cues)
+        public CueCache(string? path, DateTime fileLastWriteUtc, IReadOnlyList<SubtitleCue> cues)
         {
             Path = path;
+            FileLastWriteUtc = fileLastWriteUtc;
             Cues = cues;
         }
 
         public string? Path { get; }
+
+        public DateTime FileLastWriteUtc { get; }
 
         public IReadOnlyList<SubtitleCue> Cues { get; }
 

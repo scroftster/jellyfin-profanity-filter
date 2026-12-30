@@ -8,19 +8,19 @@
         "category": "Audio",
         "versions": [
             {
-                "version": "1.4.1.0",
-                "changelog": "Fix HLS segment response handling that could break playback; skip fMP4 segments.",
+                "version": "1.4.2.0",
+                "changelog": "Refresh subtitle cue cache when text subtitles are added or changed.",
                 "targetAbi": "12.0.0.0",
                 "sourceUrl": "https://raw.githubusercontent.com/scroftster/jellyfin-profanity-filter/main/dist/Jellyfin.Plugin.ProfanityFilter-12.0.0.0.zip",
-                "checksum": "a116f229e6d6e769cb096308bfa275a7",
+                "checksum": "b7599a376f18f519dcf0fa93cd14dacd",
                 "timestamp": "2026-12-30T00:00:00Z"
             },
             {
-                "version": "1.4.0.0",
-                "changelog": "Fix HLS segment response handling that could break playback; skip fMP4 segments.",
+                "version": "1.4.1.0",
+                "changelog": "Refresh subtitle cue cache when text subtitles are added or changed.",
                 "targetAbi": "10.11.0.0",
                 "sourceUrl": "https://raw.githubusercontent.com/scroftster/jellyfin-profanity-filter/main/dist/Jellyfin.Plugin.ProfanityFilter-10.11.0.0.zip",
-                "checksum": "e34a68fe9113ff485a9558618bc2e5be",
+                "checksum": "16e6e3298e1ad7bab1054f0007177443",
                 "timestamp": "2026-12-30T00:00:00Z"
             }
         ]
