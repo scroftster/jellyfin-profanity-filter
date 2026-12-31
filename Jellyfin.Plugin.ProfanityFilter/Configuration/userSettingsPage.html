@@ -70,32 +70,25 @@
                     el.style.color = isError ? '#c33' : '#6c6';
                 }
 
-                function token() {
+                function callApi(path, options) {
+                    options = options || {};
+                    var url = (typeof ApiClient !== 'undefined' && ApiClient.getUrl) ? ApiClient.getUrl(path) : path;
+                    var headers = options.headers || {};
+                    headers['Content-Type'] = headers['Content-Type'] || 'application/json';
                     try {
                         if (typeof ApiClient !== 'undefined' && ApiClient.accessToken) {
-                            return ApiClient.accessToken();
+                            var t = ApiClient.accessToken();
+                            if (t) headers['X-Emby-Authorization'] = 'MediaBrowser Token="' + t + '"';
                         }
                     } catch (e) {}
-                    try {
-                        var creds = JSON.parse(localStorage.getItem('jellyfin_credentials') || '{}');
-                        var servers = creds.Servers || [];
-                        for (var i = 0; i < servers.length; i++) {
-                            if (servers[i].AccessToken) return servers[i].AccessToken;
-                        }
-                        if (creds.AccessToken) return creds.AccessToken;
-                    } catch (e) {}
-                    return '';
-                }
-
-                async function callApi(path, options) {
-                    options = options || {};
-                    options.headers = options.headers || {};
-                    var t = token();
-                    if (t) options.headers['X-Emby-Token'] = t;
-                    if (options.body) options.headers['Content-Type'] = 'application/json';
-                    var response = await fetch(path, options);
-                    if (!response.ok) throw new Error('Request failed: ' + response.status);
-                    return response.json();
+                    return fetch(url, {
+                        method: options.method || 'GET',
+                        headers: headers,
+                        body: options.body
+                    }).then(function (response) {
+                        if (!response.ok) throw new Error('Request failed: ' + response.status);
+                        return response.json();
+                    });
                 }
 
                 function setUseServerDefaults(useDefaults) {
@@ -119,7 +112,7 @@
 
                 function load() {
                     Dashboard.showLoadingMsg();
-                    callApi(ApiClient.getUrl('Plugins/ProfanityFilter/UserSettings')).then(function (config) {
+                    callApi('Plugins/ProfanityFilter/UserSettings').then(function (config) {
                         render(config);
                         Dashboard.hideLoadingMsg();
                     }).catch(function (err) {
@@ -145,7 +138,7 @@
                         subtitleFilterState: parseInt(page.querySelector('#SubtitleFilterState').value, 10),
                         customWords: useDefaults ? '' : page.querySelector('#CustomWords').value
                     };
-                    callApi(ApiClient.getUrl('Plugins/ProfanityFilter/UserSettings'), {
+                    callApi('Plugins/ProfanityFilter/UserSettings', {
                         method: 'POST',
                         body: JSON.stringify(payload)
                     }).then(function (config) {
@@ -163,7 +156,7 @@
                 page.querySelector('#ResetDefaults').addEventListener('click', function () {
                     if (!confirm('Reset your filter states and word list to the defaults?')) return;
                     Dashboard.showLoadingMsg();
-                    callApi(ApiClient.getUrl('Plugins/ProfanityFilter/UserSettings/reset'), { method: 'POST' }).then(function (config) {
+                    callApi('Plugins/ProfanityFilter/UserSettings/reset', { method: 'POST' }).then(function (config) {
                         render(config);
                         Dashboard.hideLoadingMsg();
                         setStatus('Defaults restored. Click Save to keep them.', false);
