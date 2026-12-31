@@ -100,16 +100,34 @@ public sealed class FilterWorker : BackgroundService
 
             if (!session.SupportsMediaControl)
             {
-                // Clients such as the official Roku app do not implement Jellyfin
-                // remote control; HlsAudioFilterMiddleware silences their streams instead.
-                if (_loggedStreamOnlyClients.Add(session.Client ?? "Unknown"))
+                var container = session.TranscodingInfo?.Container;
+                var canServerMute = string.IsNullOrEmpty(container)
+                    || string.Equals(container, "ts", StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(container, "mpegts", StringComparison.OrdinalIgnoreCase);
+
+                if (canServerMute)
                 {
-                    _logger.LogInformation(
-                        "Client {Client} has no remote-control support; using server-side HLS audio muting",
-                        session.Client);
+                    // Clients such as the official Roku app do not implement Jellyfin
+                    // remote control; HlsAudioFilterMiddleware silences their streams instead.
+                    if (_loggedStreamOnlyClients.Add(session.Client ?? "Unknown"))
+                    {
+                        _logger.LogInformation(
+                            "Client {Client} has no remote-control support; using server-side HLS audio muting",
+                            session.Client);
+                    }
+
+                    continue;
                 }
 
-                continue;
+                if (_loggedStreamOnlyClients.Add((session.Client ?? "Unknown") + ":fallback"))
+                {
+                    _logger.LogInformation(
+                        "Client {Client} reports no remote-control support but uses {Container} HLS; attempting remote-control commands as fallback",
+                        session.Client,
+                        container);
+                }
+
+                // Fall through: fMP4 segments cannot be server-muted by the HLS middleware.
             }
 
             seen.Add(session.Id);

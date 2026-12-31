@@ -8,19 +8,19 @@
         "category": "Audio",
         "versions": [
             {
-                "version": "1.4.2.0",
-                "changelog": "Refresh subtitle cue cache when text subtitles are added or changed.",
+                "version": "1.4.3.0",
+                "changelog": "Fallback to remote-control filtering when clients use fMP4 HLS (no server-side mute possible).",
                 "targetAbi": "12.0.0.0",
                 "sourceUrl": "https://raw.githubusercontent.com/scroftster/jellyfin-profanity-filter/main/dist/Jellyfin.Plugin.ProfanityFilter-12.0.0.0.zip",
-                "checksum": "b7599a376f18f519dcf0fa93cd14dacd",
+                "checksum": "f5e1b9f8ee53a9c0e1c0a3ac6b63dcdb",
                 "timestamp": "2026-12-30T00:00:00Z"
             },
             {
-                "version": "1.4.1.0",
-                "changelog": "Refresh subtitle cue cache when text subtitles are added or changed.",
+                "version": "1.4.2.0",
+                "changelog": "Fallback to remote-control filtering when clients use fMP4 HLS (no server-side mute possible).",
                 "targetAbi": "10.11.0.0",
                 "sourceUrl": "https://raw.githubusercontent.com/scroftster/jellyfin-profanity-filter/main/dist/Jellyfin.Plugin.ProfanityFilter-10.11.0.0.zip",
-                "checksum": "16e6e3298e1ad7bab1054f0007177443",
+                "checksum": "8340dc66e9b038e98bfb3b81ac3db59b",
                 "timestamp": "2026-12-30T00:00:00Z"
             }
         ]
