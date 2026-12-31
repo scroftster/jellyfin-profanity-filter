@@ -130,49 +130,25 @@
 
                 page.addEventListener('pageshow', load);
                 page.addEventListener('viewshow', load);
-
-                page.querySelector('#UseServerDefaults').addEventListener('change', function (e) {
-                    setUseServerDefaults(e.target.checked);
-                });
-
-                page.querySelector('#ProfanityFilterUserSettingsForm').addEventListener('submit', function (e) {
-                    e.preventDefault();
-                    Dashboard.showLoadingMsg();
-                    var useDefaults = page.querySelector('#UseServerDefaults').checked;
-                    var payload = {
-                        filterState: parseInt(page.querySelector('#FilterState').value, 10),
-                        subtitleFilterState: parseInt(page.querySelector('#SubtitleFilterState').value, 10),
-                        customWords: useDefaults ? '' : page.querySelector('#CustomWords').value
-                    };
-                    callApi('Plugins/ProfanityFilter/UserSettings', {
-                        method: 'POST',
-                        body: JSON.stringify(payload)
-                    }).then(function (config) {
-                        render(config);
-                        Dashboard.hideLoadingMsg();
-                        setStatus('Saved. Changes apply to your next playback session.', false);
-                    }).catch(function (err) {
-                        console.error('ProfanityFilter user settings save failed', err);
-                        Dashboard.hideLoadingMsg();
-                        setStatus('Could not save settings.', true);
-                    });
-                    return false;
-                });
-
-                page.querySelector('#ResetDefaults').addEventListener('click', function () {
-                    if (!confirm('Reset your filter states and word list to the defaults?')) return;
-                    Dashboard.showLoadingMsg();
-                    callApi('Plugins/ProfanityFilter/UserSettings/reset', { method: 'POST' }).then(function (config) {
-                        render(config);
-                        Dashboard.hideLoadingMsg();
-                        setStatus('Defaults restored. Click Save to keep them.', false);
-                    }).catch(function () {
-                        Dashboard.hideLoadingMsg();
-                        setStatus('Could not reset settings.', true);
-                    });
-                });
-            })();
-        </script>
+            })();        </script>
     </div>
+    <script type="text/javascript">
+        (function () {
+            function injectPrefsLink() {
+                var anchor = document.querySelector('a[href*="mypreferencescontrols"]');
+                if (!anchor || document.querySelector('#pfMySettingsLink')) return;
+                var link = anchor.cloneNode(true);
+                link.id = 'pfMySettingsLink';
+                link.setAttribute('href', '#/configurationpage?name=ProfanityFilterUserSettings');
+                link.className = anchor.className;
+                var text = link.querySelector('.listItemBody, .sectionTitle, span');
+                if (text) text.textContent = 'Profanity Filter';
+                else link.textContent = 'Profanity Filter';
+                anchor.parentNode.insertBefore(link, anchor.nextSibling);
+            }
+            document.addEventListener('viewshow', function () { setTimeout(injectPrefsLink, 300); });
+            document.addEventListener('pageshow', function () { setTimeout(injectPrefsLink, 300); });
+        })();
+    </script>
 </body>
 </html>

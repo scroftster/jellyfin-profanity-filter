@@ -57,7 +57,6 @@ public sealed class Plugin : BasePlugin<PluginConfiguration>, IHasWebPages
             {
                 Name = "ProfanityFilterUserSettings",
                 DisplayName = "Profanity Filter - My Settings",
-                EnableInMainMenu = true,
                 EmbeddedResourcePath = string.Format(
                     CultureInfo.InvariantCulture,
                     "{0}.Configuration.userSettingsPage.html",

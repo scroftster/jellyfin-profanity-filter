@@ -8,19 +8,19 @@
         "category": "Audio",
         "versions": [
             {
-                "version": "1.4.9.0",
-                "changelog": "Fix user settings page auth.",
+                "version": "1.4.10.0",
+                "changelog": "Remove user-settings from admin plugin menu; add link from user preferences menu.",
                 "targetAbi": "12.0.0.0",
                 "sourceUrl": "https://raw.githubusercontent.com/scroftster/jellyfin-profanity-filter/main/dist/Jellyfin.Plugin.ProfanityFilter-12.0.0.0.zip",
-                "checksum": "b72b253011741c13214b610b38e5dc7d",
+                "checksum": "11b7f19d574410f9f345beee0933a984",
                 "timestamp": "2026-12-30T00:00:00Z"
             },
             {
-                "version": "1.4.8.0",
-                "changelog": "Fix user settings page auth.",
+                "version": "1.4.9.0",
+                "changelog": "Remove user-settings from admin plugin menu; add link from user preferences menu.",
                 "targetAbi": "10.11.0.0",
                 "sourceUrl": "https://raw.githubusercontent.com/scroftster/jellyfin-profanity-filter/main/dist/Jellyfin.Plugin.ProfanityFilter-10.11.0.0.zip",
-                "checksum": "174063991d9639755c022dc474c4feaa",
+                "checksum": "7b2d77540e5b63b92c8e427741e54219",
                 "timestamp": "2026-12-30T00:00:00Z"
             }
         ]

@@ -122,6 +122,25 @@
 
                 page.addEventListener('pageshow', loadConfig);
                 page.addEventListener('viewshow', loadConfig);
+            })();
+
+            // Add "Profanity Filter" link to the user preferences menu.
+            (function () {
+                function injectPrefsLink() {
+                    var anchor = document.querySelector('a[href*="mypreferencescontrols"]');
+                    if (!anchor || document.querySelector('#pfMySettingsLink')) return;
+                    var link = anchor.cloneNode(true);
+                    link.id = 'pfMySettingsLink';
+                    link.setAttribute('href', '#/configurationpage?name=ProfanityFilterUserSettings');
+                    link.className = anchor.className;
+                    var text = link.querySelector('.listItemBody, .sectionTitle, span');
+                    if (text) text.textContent = 'Profanity Filter';
+                    else link.textContent = 'Profanity Filter';
+                    anchor.parentNode.insertBefore(link, anchor.nextSibling);
+                }
+                document.addEventListener('viewshow', function () { setTimeout(injectPrefsLink, 300); });
+                document.addEventListener('pageshow', function () { setTimeout(injectPrefsLink, 300); });
+            })();
 
             document.querySelector('#ProfanityFilterConfigForm')
                 .addEventListener('submit', function (e) {
