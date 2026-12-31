@@ -4,8 +4,8 @@
     <TargetFrameworks>net10.0;net9.0</TargetFrameworks>
     <RootNamespace>Jellyfin.Plugin.ProfanityFilter</RootNamespace>
     <AssemblyName>Jellyfin.Plugin.ProfanityFilter</AssemblyName>
-    <Version Condition="'$(TargetFramework)' == 'net10.0'">1.4.3.0</Version>
-    <Version Condition="'$(TargetFramework)' == 'net9.0'">1.4.2.0</Version>
+    <Version Condition="'$(TargetFramework)' == 'net10.0'">1.4.4.0</Version>
+    <Version Condition="'$(TargetFramework)' == 'net9.0'">1.4.3.0</Version>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <Nullable>enable</Nullable>
     <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
