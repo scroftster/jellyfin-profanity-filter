@@ -130,25 +130,8 @@
 
                 page.addEventListener('pageshow', load);
                 page.addEventListener('viewshow', load);
-            })();        </script>
+            })();
+        </script>
     </div>
-    <script type="text/javascript">
-        (function () {
-            function injectPrefsLink() {
-                var anchor = document.querySelector('a[href*="mypreferencescontrols"]');
-                if (!anchor || document.querySelector('#pfMySettingsLink')) return;
-                var link = anchor.cloneNode(true);
-                link.id = 'pfMySettingsLink';
-                link.setAttribute('href', '#/configurationpage?name=ProfanityFilterUserSettings');
-                link.className = anchor.className;
-                var text = link.querySelector('.listItemBody, .sectionTitle, span');
-                if (text) text.textContent = 'Profanity Filter';
-                else link.textContent = 'Profanity Filter';
-                anchor.parentNode.insertBefore(link, anchor.nextSibling);
-            }
-            document.addEventListener('viewshow', function () { setTimeout(injectPrefsLink, 300); });
-            document.addEventListener('pageshow', function () { setTimeout(injectPrefsLink, 300); });
-        })();
-    </script>
 </body>
 </html>
