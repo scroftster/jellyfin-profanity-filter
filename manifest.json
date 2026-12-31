@@ -8,19 +8,19 @@
         "category": "Audio",
         "versions": [
             {
-                "version": "1.4.4.0",
-                "changelog": "Expand default profanity list with common inflections/compound forms.",
+                "version": "1.4.5.0",
+                "changelog": "Expose per-user settings link in menu and fix settings page URL.",
                 "targetAbi": "12.0.0.0",
                 "sourceUrl": "https://raw.githubusercontent.com/scroftster/jellyfin-profanity-filter/main/dist/Jellyfin.Plugin.ProfanityFilter-12.0.0.0.zip",
-                "checksum": "c9ff33701d96a9a9eebcd3656b1f0d7c",
+                "checksum": "fb3a08c285ed5ff18bbe170ab16d0bec",
                 "timestamp": "2026-12-30T00:00:00Z"
             },
             {
-                "version": "1.4.3.0",
-                "changelog": "Expand default profanity list with common inflections/compound forms.",
+                "version": "1.4.4.0",
+                "changelog": "Expose per-user settings link in menu and fix settings page URL.",
                 "targetAbi": "10.11.0.0",
                 "sourceUrl": "https://raw.githubusercontent.com/scroftster/jellyfin-profanity-filter/main/dist/Jellyfin.Plugin.ProfanityFilter-10.11.0.0.zip",
-                "checksum": "928f83c8fd13bf6bd14878d871d0d157",
+                "checksum": "74077118284c29f85ce9721e305065cf",
                 "timestamp": "2026-12-30T00:00:00Z"
             }
         ]
