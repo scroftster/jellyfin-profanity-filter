@@ -74,11 +74,17 @@
                     options = options || {};
                     var url = (typeof ApiClient !== 'undefined' && ApiClient.getUrl) ? ApiClient.getUrl(path) : path;
                     var headers = options.headers || {};
-                    headers['Content-Type'] = headers['Content-Type'] || 'application/json';
+                    if (options.body) headers['Content-Type'] = 'application/json';
                     try {
-                        if (typeof ApiClient !== 'undefined' && ApiClient.accessToken) {
-                            var t = ApiClient.accessToken();
-                            if (t) headers['X-Emby-Authorization'] = 'MediaBrowser Token="' + t + '"';
+                        if (typeof ApiClient !== 'undefined') {
+                            var t = (typeof ApiClient.accessToken === 'function') ? ApiClient.accessToken() : ApiClient.accessToken;
+                            if (t) {
+                                headers['X-Emby-Token'] = t;
+                                headers['Authorization'] = 'MediaBrowser Token="' + t + '"';
+                            }
+                            if (ApiClient.getAuthorizationHeader) {
+                                headers['X-Emby-Authorization'] = ApiClient.getAuthorizationHeader();
+                            }
                         }
                     } catch (e) {}
                     return fetch(url, {
